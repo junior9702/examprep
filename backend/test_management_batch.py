@@ -1,0 +1,298 @@
+﻿import os
+import tempfile
+from pathlib import Path
+
+temp_dir = tempfile.TemporaryDirectory()
+db_path = Path(temp_dir.name) / "test_exam.db"
+
+os.environ["DATABASE_URL"] = "sqlite:///" + db_path.as_posix()
+os.environ["JWT_SECRET"] = "isolated-test-secret-not-for-production"
+
+from fastapi.testclient import TestClient
+from app.main import app
+from app.database import SessionLocal
+from app import models
+from app.security import hash_password
+
+def check(condition, message):
+    if not condition:
+        raise AssertionError(message)
+    print("PASS:", message)
+
+def register(client, name, email, role):
+    response = client.post("/api/auth/register", json={
+        "full_name": name,
+        "email": email,
+        "phone": "",
+        "password": "TestPassword123",
+        "role": role
+    })
+    check(response.status_code == 201, f"Register {role}: {email}")
+    return response.json()["access_token"]
+
+def headers(token):
+    return {"Authorization": f"Bearer {token}"}
+
+with TestClient(app) as client:
+    # Create the initial administrator directly in the isolated test database.
+    with SessionLocal() as db:
+        admin = models.User(
+            full_name="Test Administrator",
+            email="admin@example.com",
+            password_hash=hash_password("AdminPassword123"),
+            role="administrator",
+            is_active=True
+        )
+        db.add(admin)
+        db.commit()
+
+    login = client.post("/api/auth/login", json={
+        "email": "admin@example.com",
+        "password": "AdminPassword123"
+    })
+    check(login.status_code == 200, "Administrator login")
+    admin_token = login.json()["access_token"]
+    admin_headers = headers(admin_token)
+
+    student_token = register(client, "Test Student", "student@example.com", "student")
+    parent_token = register(client, "Test Parent", "parent@example.com", "parent")
+    teacher_token = register(client, "Test Teacher", "teacher@example.com", "student")
+
+    # Promote the test teacher through the administrator endpoint.
+    # Find the teacher ID from the administrator user listing.
+    users = client.get("/api/admin/users", headers=admin_headers)
+    check(users.status_code == 200, "Administrator can list users")
+    teacher_record = next(
+        item for item in users.json()["users"]
+        if item["email"] == "teacher@example.com"
+    )
+    teacher_id = teacher_record["id"]
+
+    role_change = client.post(
+        f"/api/admin/users/{teacher_id}/role?role=teacher",
+        headers=admin_headers
+    )
+    check(role_change.status_code == 200, "Administrator can assign teacher role")
+
+    teacher_login = client.post("/api/auth/login", json={
+        "email": "teacher@example.com",
+        "password": "TestPassword123"
+    })
+    teacher_token = teacher_login.json()["access_token"]
+    teacher_headers = headers(teacher_token)
+
+    student_headers = headers(student_token)
+    parent_headers = headers(parent_token)
+
+    # Course creation and publishing.
+    course_response = client.post("/api/admin/courses", headers=admin_headers, json={
+        "category": "KCSE",
+        "subject": "Mathematics",
+        "title": "Test Mathematics Course",
+        "description": "API integration test",
+        "level": "KCSE"
+    })
+    check(course_response.status_code == 201, "Administrator creates course")
+    course_id = course_response.json()["id"]
+
+    publish_course = client.patch(
+        f"/api/admin/courses/{course_id}/publish",
+        headers=admin_headers
+    )
+    check(publish_course.status_code == 200, "Administrator publishes course")
+
+    # Lesson creation and publishing.
+    lesson_response = client.post(
+        f"/api/admin/courses/{course_id}/lessons",
+        headers=teacher_headers,
+        json={
+            "title": "Algebra basics",
+            "lesson_type": "notes",
+            "body": "Test lesson content",
+            "position": 1
+        }
+    )
+    check(lesson_response.status_code == 201, "Teacher creates lesson")
+    lesson_id = lesson_response.json()["id"]
+
+    lesson_publish = client.patch(
+        f"/api/admin/lessons/{lesson_id}/publish",
+        headers=admin_headers
+    )
+    check(lesson_publish.status_code == 200, "Administrator publishes lesson")
+
+    visible_lessons = client.get(
+        f"/api/courses/{course_id}/lessons",
+        headers=student_headers
+    )
+    check(
+        visible_lessons.status_code == 200 and len(visible_lessons.json()) == 1,
+        "Student can retrieve published lesson"
+    )
+
+    # Question creation and publishing.
+    question_response = client.post(
+        f"/api/admin/courses/{course_id}/questions",
+        headers=teacher_headers,
+        json={
+            "prompt": "What is 2 + 2?",
+            "option_a": "3",
+            "option_b": "4",
+            "option_c": "5",
+            "option_d": "6",
+            "answer": "B",
+            "explanation": "Two plus two equals four.",
+            "difficulty": "easy"
+        }
+    )
+    check(question_response.status_code == 201, "Teacher creates question")
+    question_id = question_response.json()["id"]
+
+    question_publish = client.patch(
+        f"/api/admin/questions/{question_id}/publish",
+        headers=admin_headers
+    )
+    check(question_publish.status_code == 200, "Administrator publishes question")
+
+    visible_questions = client.get(
+        f"/api/courses/{course_id}/questions",
+        headers=student_headers
+    )
+    check(
+        visible_questions.status_code == 200 and len(visible_questions.json()) == 1,
+        "Student retrieves published question without answer leakage"
+    )
+    check(
+        "answer" not in visible_questions.json()[0],
+        "Correct answer is not exposed in public question response"
+    )
+
+    # Quiz validation and scoring.
+    duplicate_quiz = client.post(
+        "/api/quizzes/submit",
+        headers=student_headers,
+        json={
+            "course_id": course_id,
+            "answers": [
+                {"question_id": question_id, "answer": "B"},
+                {"question_id": question_id, "answer": "B"}
+            ]
+        }
+    )
+    check(duplicate_quiz.status_code == 400, "Duplicate quiz answers rejected")
+
+    quiz = client.post(
+        "/api/quizzes/submit",
+        headers=student_headers,
+        json={
+            "course_id": course_id,
+            "answers": [{"question_id": question_id, "answer": "B"}]
+        }
+    )
+    check(
+        quiz.status_code == 200 and quiz.json()["score"] == 1,
+        "Valid quiz submission scored correctly"
+    )
+
+    # Teacher assignment and student submission.
+    assignment = client.post(
+        "/api/teacher/assignments",
+        headers=teacher_headers,
+        json={
+            "title": "Algebra homework",
+            "instructions": "Explain the solution."
+        }
+    )
+    check(assignment.status_code == 201, "Teacher creates assignment")
+    assignment_id = assignment.json()["id"]
+
+    student_assignments = client.get(
+        "/api/student/assignments",
+        headers=student_headers
+    )
+    check(
+        student_assignments.status_code == 200 and
+        any(x["id"] == assignment_id for x in student_assignments.json()),
+        "Student can view assignments"
+    )
+
+    submission = client.post(
+        f"/api/assignments/{assignment_id}/submit",
+        headers=student_headers,
+        json={"response": "My algebra solution."}
+    )
+    check(submission.status_code == 201, "Student submits assignment")
+    submission_id = submission.json()["submission_id"]
+
+    submissions = client.get(
+        f"/api/teacher/assignments/{assignment_id}/submissions",
+        headers=teacher_headers
+    )
+    check(
+        submissions.status_code == 200 and len(submissions.json()) == 1,
+        "Teacher can view own assignment submissions"
+    )
+
+    grading = client.patch(
+        f"/api/teacher/submissions/{submission_id}/grade",
+        headers=teacher_headers,
+        json={"score": 85, "feedback": "Good work."}
+    )
+    check(
+        grading.status_code == 200 and grading.json()["score"] == 85,
+        "Teacher grades submission"
+    )
+
+    teacher_dashboard = client.get(
+        "/api/teacher/dashboard",
+        headers=teacher_headers
+    )
+    check(
+        teacher_dashboard.status_code == 200 and
+        teacher_dashboard.json()["graded_submissions"] == 1,
+        "Teacher dashboard reports grading results"
+    )
+
+    # Parent link and performance privacy.
+    parent_record = next(
+        item for item in users.json()["users"]
+        if item["email"] == "parent@example.com"
+    )
+    student_record = next(
+        item for item in users.json()["users"]
+        if item["email"] == "student@example.com"
+    )
+
+    link = client.post(
+        f"/api/admin/parents/{parent_record['id']}/students/{student_record['id']}",
+        headers=admin_headers
+    )
+    check(link.status_code == 200, "Administrator links parent and student")
+
+    performance = client.get(
+        f"/api/parent/students/{student_record['id']}/performance",
+        headers=parent_headers
+    )
+    check(
+        performance.status_code == 200 and
+        performance.json()["quiz_attempts"] == 1,
+        "Parent can view linked student's performance"
+    )
+
+    unlinked = client.get(
+        f"/api/parent/students/{teacher_id}/performance",
+        headers=parent_headers
+    )
+    check(unlinked.status_code == 404, "Parent cannot view an unlinked account")
+
+    # Role protection.
+    forbidden = client.get(
+        "/api/admin/users",
+        headers=student_headers
+    )
+    check(forbidden.status_code == 403, "Student cannot access administrator user list")
+
+    print("\nALL MANAGEMENT API TESTS PASSED")
+
+temp_dir.cleanup()
+

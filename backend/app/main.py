@@ -1,0 +1,233 @@
+from contextlib import asynccontextmanager
+import json
+import jwt
+from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select, func
+from sqlalchemy.orm import Session
+from .config import settings
+from .database import Base, engine, get_db
+from . import models, schemas
+from .catalog import CATALOG
+from .security import hash_password, verify_password, create_access_token, ALGORITHM
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    from .database import SessionLocal
+    with SessionLocal() as db:
+        defaults = [
+            ("monthly", "Monthly", 30),
+            ("quarterly", "Quarterly", 90),
+            ("annual", "Annual", 365),
+        ]
+        for code, name, days in defaults:
+            if not db.scalar(select(models.SubscriptionPlan).where(models.SubscriptionPlan.code == code)):
+                db.add(models.SubscriptionPlan(code=code, name=name, duration_days=days, price_kes=0, is_active=False))
+        db.commit()
+    yield
+
+app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=settings.allowed_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+bearer = HTTPBearer(auto_error=False)
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": settings.app_name}
+
+def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)):
+    if not credentials: raise HTTPException(status_code=401, detail="Authentication required")
+    try:
+        payload = jwt.decode(credentials.credentials, settings.jwt_secret, algorithms=[ALGORITHM])
+        uid = int(payload["sub"])
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid or expired access token")
+    user = db.get(models.User, uid)
+    if not user or not user.is_active: raise HTTPException(status_code=401, detail="Account unavailable")
+    return user
+
+def require_roles(*roles):
+    def guard(user: models.User = Depends(current_user)):
+        if user.role not in roles: raise HTTPException(status_code=403, detail="Insufficient permissions")
+        return user
+    return guard
+
+@app.post("/api/auth/register", response_model=schemas.TokenOut, status_code=201)
+def register(data: schemas.UserCreate, db: Session = Depends(get_db)):
+    # Public self-registration is restricted to student/parent. Staff roles are assigned by administrators.
+    role = data.role.lower()
+    if role not in {"student", "parent"}: raise HTTPException(400, "Choose student or parent; staff accounts are created by an administrator")
+    email = data.email.lower()
+    if db.scalar(select(models.User).where(models.User.email == email)): raise HTTPException(409, "Email already registered")
+    user = models.User(full_name=data.full_name.strip(), email=email, phone=data.phone, password_hash=hash_password(data.password), role=role)
+    db.add(user); db.commit(); db.refresh(user)
+    return {"access_token": create_access_token(user.id), "user": user}
+
+@app.post("/api/auth/login", response_model=schemas.TokenOut)
+def login(data: schemas.LoginRequest, db: Session = Depends(get_db)):
+    user = db.scalar(select(models.User).where(models.User.email == data.email.lower()))
+    if not user or not verify_password(data.password, user.password_hash): raise HTTPException(401, "Incorrect email or password")
+    if not user.is_active: raise HTTPException(403, "Account disabled")
+    return {"access_token": create_access_token(user.id), "user": user}
+
+@app.get("/api/auth/me", response_model=schemas.UserOut)
+def me(user: models.User = Depends(current_user)): return user
+
+@app.get("/api/catalog")
+def catalog(): return [{"category": k, "subjects": v} for k, v in CATALOG.items()]
+
+@app.get("/api/courses", response_model=list[schemas.CourseOut])
+def list_courses(category: str | None = None, subject: str | None = None, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    q = select(models.Course).where(models.Course.is_published.is_(True))
+    if category: q = q.where(models.Course.category == category)
+    if subject: q = q.where(models.Course.subject == subject)
+    return db.scalars(q.order_by(models.Course.category, models.Course.subject, models.Course.title)).all()
+
+@app.post("/api/admin/courses", response_model=schemas.CourseOut, status_code=201)
+def create_course(data: schemas.CourseCreate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("administrator"))):
+    if data.category not in CATALOG or data.subject not in CATALOG[data.category]: raise HTTPException(400, "Unknown category or subject")
+    course = models.Course(**data.model_dump(), created_by=user.id)
+    db.add(course); db.commit(); db.refresh(course); return course
+
+@app.patch("/api/admin/courses/{course_id}/publish")
+def publish_course(course_id: int, db: Session = Depends(get_db), user: models.User = Depends(require_roles("administrator"))):
+    course = db.get(models.Course, course_id)
+    if not course: raise HTTPException(404, "Course not found")
+    course.is_published = True; db.commit(); return {"published": True}
+
+@app.post("/api/admin/courses/{course_id}/lessons", response_model=schemas.LessonOut, status_code=201)
+def create_lesson(course_id: int, data: schemas.LessonCreate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("administrator", "teacher"))):
+    course = db.get(models.Course, course_id)
+    if not course: raise HTTPException(404, "Course not found")
+    if data.lesson_type not in {"notes", "video", "document"}: raise HTTPException(400, "lesson_type must be notes, video or document")
+    lesson = models.Lesson(course_id=course_id, **data.model_dump())
+    db.add(lesson); db.commit(); db.refresh(lesson); return lesson
+
+@app.get("/api/courses/{course_id}/lessons", response_model=list[schemas.LessonOut])
+def list_lessons(course_id: int, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    course = db.get(models.Course, course_id)
+    if not course or not course.is_published: raise HTTPException(404, "Course not found")
+    return db.scalars(select(models.Lesson).where(models.Lesson.course_id == course_id, models.Lesson.is_published.is_(True)).order_by(models.Lesson.position)).all()
+
+@app.post("/api/admin/courses/{course_id}/questions", status_code=201)
+def create_question(course_id: int, data: schemas.QuestionCreate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("administrator", "teacher"))):
+    if not db.get(models.Course, course_id): raise HTTPException(404, "Course not found")
+    q = models.Question(course_id=course_id, **data.model_dump()); db.add(q); db.commit(); db.refresh(q); return {"id": q.id}
+
+@app.get("/api/courses/{course_id}/questions")
+def list_questions(course_id: int, limit: int = 30, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    rows = db.scalars(select(models.Question).where(models.Question.course_id == course_id, models.Question.is_published.is_(True)).limit(min(max(limit, 1), 100))).all()
+    return [{"id": q.id, "prompt": q.prompt, "options": {"A": q.option_a, "B": q.option_b, "C": q.option_c, "D": q.option_d}, "difficulty": q.difficulty} for q in rows]
+
+@app.post("/api/quizzes/submit")
+def submit_quiz(data: schemas.QuizSubmit, db: Session = Depends(get_db), user: models.User = Depends(require_roles("student"))):
+    if not data.answers:
+        raise HTTPException(400, "Submit at least one answer")
+
+    ids = [a.question_id for a in data.answers]
+
+    if len(ids) != len(set(ids)):
+        raise HTTPException(400, "Duplicate question answers are not allowed")
+
+    course = db.get(models.Course, data.course_id)
+    if not course or not course.is_published:
+        raise HTTPException(404, "Published course not found")
+
+    questions = db.scalars(
+        select(models.Question).where(
+            models.Question.id.in_(ids),
+            models.Question.course_id == data.course_id,
+            models.Question.is_published.is_(True)
+        )
+    ).all()
+
+    by_id = {q.id: q for q in questions}
+
+    if len(by_id) != len(ids):
+        raise HTTPException(400, "One or more questions are invalid or unpublished")
+
+    score = sum(
+        1 for answer in data.answers
+        if by_id[answer.question_id].answer == answer.answer
+    )
+
+    total = len(ids)
+
+    attempt = models.QuizAttempt(
+        student_id=user.id,
+        course_id=data.course_id,
+        score=score,
+        total=total,
+        answers_json=json.dumps([a.model_dump() for a in data.answers])
+    )
+
+    db.add(attempt)
+    db.commit()
+    db.refresh(attempt)
+
+    return {
+        "attempt_id": attempt.id,
+        "score": score,
+        "total": total,
+        "percentage": round(score * 100 / total, 1)
+    }
+
+@app.put("/api/progress/lessons/{lesson_id}")
+def update_progress(lesson_id: int, data: schemas.ProgressUpdate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("student"))):
+    if not db.get(models.Lesson, lesson_id): raise HTTPException(404, "Lesson not found")
+    row = db.scalar(select(models.LessonProgress).where(models.LessonProgress.student_id == user.id, models.LessonProgress.lesson_id == lesson_id))
+    if row: row.completed = data.completed
+    else: db.add(models.LessonProgress(student_id=user.id, lesson_id=lesson_id, completed=data.completed))
+    db.commit(); return {"lesson_id": lesson_id, "completed": data.completed}
+
+@app.get("/api/student/dashboard")
+def student_dashboard(db: Session = Depends(get_db), user: models.User = Depends(require_roles("student"))):
+    attempts = db.scalars(select(models.QuizAttempt).where(models.QuizAttempt.student_id == user.id)).all()
+    completed = db.scalar(select(func.count()).select_from(models.LessonProgress).where(models.LessonProgress.student_id == user.id, models.LessonProgress.completed.is_(True))) or 0
+    total = sum(a.total for a in attempts); score = sum(a.score for a in attempts)
+    return {"completed_lessons": completed, "quiz_attempts": len(attempts), "average_percentage": round(score * 100 / total, 1) if total else 0}
+
+@app.post("/api/teacher/assignments", status_code=201)
+def create_assignment(data: schemas.AssignmentCreate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("teacher", "administrator"))):
+    item = models.Assignment(teacher_id=user.id, **data.model_dump()); db.add(item); db.commit(); db.refresh(item); return {"id": item.id, "title": item.title}
+
+@app.post("/api/assignments/{assignment_id}/submit", status_code=201)
+def submit_assignment(assignment_id: int, data: schemas.SubmissionCreate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("student"))):
+    assignment = db.get(models.Assignment, assignment_id)
+    if not assignment: raise HTTPException(404, "Assignment not found")
+    existing = db.scalar(select(models.AssignmentSubmission).where(models.AssignmentSubmission.assignment_id == assignment_id, models.AssignmentSubmission.student_id == user.id))
+    if existing: raise HTTPException(409, "Assignment already submitted")
+    item = models.AssignmentSubmission(assignment_id=assignment_id, student_id=user.id, response=data.response); db.add(item); db.commit(); db.refresh(item); return {"submission_id": item.id}
+
+@app.post("/api/admin/users/{user_id}/role")
+def set_user_role(user_id: int, role: str, db: Session = Depends(get_db), admin: models.User = Depends(require_roles("administrator"))):
+    if role not in {"student", "teacher", "parent", "administrator"}: raise HTTPException(400, "Invalid role")
+    user = db.get(models.User, user_id)
+    if not user: raise HTTPException(404, "User not found")
+    user.role = role; db.commit(); return {"user_id": user.id, "role": user.role}
+
+@app.post("/api/admin/parents/{parent_id}/students/{student_id}")
+def link_parent_student(parent_id: int, student_id: int, db: Session = Depends(get_db), admin: models.User = Depends(require_roles("administrator"))):
+    parent = db.get(models.User, parent_id); student = db.get(models.User, student_id)
+    if not parent or parent.role != "parent" or not student or student.role != "student": raise HTTPException(400, "Valid parent and student accounts are required")
+    existing = db.scalar(select(models.ParentStudentLink).where(models.ParentStudentLink.parent_id == parent_id, models.ParentStudentLink.student_id == student_id))
+    if not existing: db.add(models.ParentStudentLink(parent_id=parent_id, student_id=student_id)); db.commit()
+    return {"linked": True}
+
+@app.get("/api/parent/students")
+def parent_students(db: Session = Depends(get_db), user: models.User = Depends(require_roles("parent"))):
+    links = db.scalars(select(models.ParentStudentLink).where(models.ParentStudentLink.parent_id == user.id)).all()
+    return [schemas.UserOut.model_validate(db.get(models.User, x.student_id)).model_dump() for x in links]
+
+@app.get("/api/admin/overview")
+def admin_overview(db: Session = Depends(get_db), user: models.User = Depends(require_roles("administrator"))):
+    return {"users": db.scalar(select(func.count()).select_from(models.User)) or 0, "courses": db.scalar(select(func.count()).select_from(models.Course)) or 0, "lessons": db.scalar(select(func.count()).select_from(models.Lesson)) or 0, "questions": db.scalar(select(func.count()).select_from(models.Question)) or 0}
+
+
+from .management import router as management_router
+app.include_router(management_router)
+
+from .payments import router as payments_router
+app.include_router(payments_router)
+

@@ -1,0 +1,57 @@
+from datetime import datetime
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+class UserCreate(BaseModel):
+    full_name: str = Field(min_length=2, max_length=160)
+    email: EmailStr
+    phone: str | None = None
+    password: str = Field(min_length=8, max_length=128)
+    role: str = "student"
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+class UserOut(BaseModel):
+    id: int; full_name: str; email: EmailStr; phone: str | None; role: str
+    model_config = ConfigDict(from_attributes=True)
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut
+
+class CourseCreate(BaseModel):
+    category: str; subject: str; title: str; description: str = ""; level: str = "General"
+
+class CourseOut(BaseModel):
+    id: int; category: str; subject: str; title: str; description: str; level: str; is_published: bool
+    model_config = ConfigDict(from_attributes=True)
+
+class LessonCreate(BaseModel):
+    title: str; lesson_type: str = "notes"; body: str = ""; media_url: str | None = None; position: int = 0
+
+class LessonOut(BaseModel):
+    id: int; course_id: int; title: str; lesson_type: str; body: str; media_url: str | None; position: int
+    model_config = ConfigDict(from_attributes=True)
+
+class QuestionCreate(BaseModel):
+    prompt: str; option_a: str; option_b: str; option_c: str; option_d: str
+    answer: str = Field(pattern="^[ABCD]$"); explanation: str = ""; difficulty: str = "medium"
+
+class QuizAnswer(BaseModel):
+    question_id: int
+    answer: str = Field(pattern="^[ABCD]$")
+
+class QuizSubmit(BaseModel):
+    course_id: int
+    answers: list[QuizAnswer]
+
+class ProgressUpdate(BaseModel):
+    completed: bool
+
+class AssignmentCreate(BaseModel):
+    title: str; instructions: str = ""; due_at: datetime | None = None
+
+class SubmissionCreate(BaseModel):
+    response: str

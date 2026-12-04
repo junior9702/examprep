@@ -1,0 +1,438 @@
+﻿import jwt
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
+from sqlalchemy import select, func
+from sqlalchemy.orm import Session
+
+from .config import settings
+from .database import get_db
+from . import models
+from .security import ALGORITHM
+
+router = APIRouter()
+bearer = HTTPBearer(auto_error=False)
+
+
+def current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db)
+):
+    if not credentials:
+        raise HTTPException(401, "Authentication required")
+
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            settings.jwt_secret,
+            algorithms=[ALGORITHM]
+        )
+        user_id = int(payload["sub"])
+    except Exception:
+        raise HTTPException(401, "Invalid or expired access token")
+
+    user = db.get(models.User, user_id)
+
+    if not user or not user.is_active:
+        raise HTTPException(401, "Account unavailable")
+
+    return user
+
+
+def require_roles(*roles):
+    def guard(user: models.User = Depends(current_user)):
+        if user.role not in roles:
+            raise HTTPException(403, "Insufficient permissions")
+        return user
+    return guard
+
+
+class ActiveUpdate(BaseModel):
+    is_active: bool
+
+
+class GradeUpdate(BaseModel):
+    score: int = Field(ge=0, le=100)
+    feedback: str = Field(default="", max_length=10000)
+
+
+def user_data(user):
+    return {
+        "id": user.id,
+        "full_name": user.full_name,
+        "email": user.email,
+        "phone": user.phone,
+        "role": user.role,
+        "is_active": user.is_active,
+        "created_at": user.created_at
+    }
+
+
+@router.get("/api/admin/users")
+def admin_users(
+    role: str | None = None,
+    search: str | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    query = select(models.User)
+
+    if role:
+        if role not in {"student", "teacher", "parent", "administrator"}:
+            raise HTTPException(400, "Invalid role filter")
+        query = query.where(models.User.role == role)
+
+    if search:
+        term = f"%{search.strip()}%"
+        query = query.where(
+            models.User.full_name.ilike(term) |
+            models.User.email.ilike(term)
+        )
+
+    total = db.scalar(
+        select(func.count()).select_from(query.subquery())
+    ) or 0
+
+    users = db.scalars(
+        query.order_by(models.User.created_at.desc())
+        .offset(offset).limit(limit)
+    ).all()
+
+    return {
+        "total": total,
+        "users": [user_data(user) for user in users]
+    }
+
+
+@router.patch("/api/admin/users/{user_id}/active")
+def set_user_active(
+    user_id: int,
+    data: ActiveUpdate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    user = db.get(models.User, user_id)
+
+    if not user:
+        raise HTTPException(404, "User not found")
+
+    if user.id == admin.id and not data.is_active:
+        raise HTTPException(400, "You cannot deactivate your own account")
+
+    user.is_active = data.is_active
+    db.commit()
+
+    return {
+        "user_id": user.id,
+        "is_active": user.is_active
+    }
+
+
+@router.get("/api/admin/courses")
+def admin_courses(
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    courses = db.scalars(
+        select(models.Course).order_by(
+            models.Course.category,
+            models.Course.subject,
+            models.Course.title
+        )
+    ).all()
+
+    return [
+        {
+            "id": c.id,
+            "category": c.category,
+            "subject": c.subject,
+            "title": c.title,
+            "description": c.description,
+            "level": c.level,
+            "is_published": c.is_published,
+            "lessons": len(c.lessons)
+        }
+        for c in courses
+    ]
+
+
+@router.patch("/api/admin/lessons/{lesson_id}/publish")
+def publish_lesson(
+    lesson_id: int,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    lesson = db.get(models.Lesson, lesson_id)
+
+    if not lesson:
+        raise HTTPException(404, "Lesson not found")
+
+    if not lesson.course.is_published:
+        raise HTTPException(400, "Publish the course before publishing its lessons")
+
+    lesson.is_published = True
+    db.commit()
+
+    return {"lesson_id": lesson.id, "published": True}
+
+
+@router.patch("/api/admin/questions/{question_id}/publish")
+def publish_question(
+    question_id: int,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    question = db.get(models.Question, question_id)
+
+    if not question:
+        raise HTTPException(404, "Question not found")
+
+    if not db.get(models.Course, question.course_id).is_published:
+        raise HTTPException(400, "Publish the course before publishing its questions")
+
+    question.is_published = True
+    db.commit()
+
+    return {"question_id": question.id, "published": True}
+
+
+@router.get("/api/student/assignments")
+def student_assignments(
+    db: Session = Depends(get_db),
+    student: models.User = Depends(require_roles("student"))
+):
+    assignments = db.scalars(
+        select(models.Assignment).order_by(models.Assignment.created_at.desc())
+    ).all()
+
+    result = []
+
+    for assignment in assignments:
+        submission = db.scalar(
+            select(models.AssignmentSubmission).where(
+                models.AssignmentSubmission.assignment_id == assignment.id,
+                models.AssignmentSubmission.student_id == student.id
+            )
+        )
+
+        teacher = db.get(models.User, assignment.teacher_id)
+
+        result.append({
+            "id": assignment.id,
+            "title": assignment.title,
+            "instructions": assignment.instructions,
+            "due_at": assignment.due_at,
+            "created_at": assignment.created_at,
+            "teacher": teacher.full_name if teacher else "Teacher",
+            "submitted": submission is not None,
+            "score": submission.score if submission else None,
+            "feedback": submission.feedback if submission else ""
+        })
+
+    return result
+
+
+@router.get("/api/teacher/dashboard")
+def teacher_dashboard(
+    db: Session = Depends(get_db),
+    teacher: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    assignment_query = select(models.Assignment)
+
+    if teacher.role == "teacher":
+        assignment_query = assignment_query.where(
+            models.Assignment.teacher_id == teacher.id
+        )
+
+    assignments = db.scalars(assignment_query).all()
+    assignment_ids = [item.id for item in assignments]
+
+    if assignment_ids:
+        submission_count = db.scalar(
+            select(func.count()).select_from(
+                models.AssignmentSubmission
+            ).where(
+                models.AssignmentSubmission.assignment_id.in_(assignment_ids)
+            )
+        ) or 0
+        graded_count = db.scalar(
+            select(func.count()).select_from(
+                models.AssignmentSubmission
+            ).where(
+                models.AssignmentSubmission.assignment_id.in_(assignment_ids),
+                models.AssignmentSubmission.score.is_not(None)
+            )
+        ) or 0
+    else:
+        submission_count = 0
+        graded_count = 0
+
+    return {
+        "assignments": len(assignments),
+        "submissions": submission_count,
+        "graded_submissions": graded_count,
+        "pending_grading": submission_count - graded_count
+    }
+
+
+@router.get("/api/teacher/assignments")
+def teacher_assignments(
+    db: Session = Depends(get_db),
+    teacher: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    query = select(models.Assignment)
+
+    if teacher.role == "teacher":
+        query = query.where(models.Assignment.teacher_id == teacher.id)
+
+    assignments = db.scalars(
+        query.order_by(models.Assignment.created_at.desc())
+    ).all()
+
+    result = []
+
+    for assignment in assignments:
+        count = db.scalar(
+            select(func.count()).select_from(
+                models.AssignmentSubmission
+            ).where(
+                models.AssignmentSubmission.assignment_id == assignment.id
+            )
+        ) or 0
+
+        result.append({
+            "id": assignment.id,
+            "title": assignment.title,
+            "instructions": assignment.instructions,
+            "due_at": assignment.due_at,
+            "created_at": assignment.created_at,
+            "submissions": count
+        })
+
+    return result
+
+
+@router.get("/api/teacher/assignments/{assignment_id}/submissions")
+def assignment_submissions(
+    assignment_id: int,
+    db: Session = Depends(get_db),
+    teacher: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    assignment = db.get(models.Assignment, assignment_id)
+
+    if not assignment:
+        raise HTTPException(404, "Assignment not found")
+
+    if teacher.role == "teacher" and assignment.teacher_id != teacher.id:
+        raise HTTPException(403, "You cannot access another teacher's assignment")
+
+    submissions = db.scalars(
+        select(models.AssignmentSubmission).where(
+            models.AssignmentSubmission.assignment_id == assignment_id
+        ).order_by(models.AssignmentSubmission.submitted_at.desc())
+    ).all()
+
+    result = []
+
+    for submission in submissions:
+        student = db.get(models.User, submission.student_id)
+
+        result.append({
+            "id": submission.id,
+            "student_id": submission.student_id,
+            "student_name": student.full_name if student else "Unknown student",
+            "response": submission.response,
+            "score": submission.score,
+            "feedback": submission.feedback,
+            "submitted_at": submission.submitted_at
+        })
+
+    return result
+
+
+@router.patch("/api/teacher/submissions/{submission_id}/grade")
+def grade_submission(
+    submission_id: int,
+    data: GradeUpdate,
+    db: Session = Depends(get_db),
+    teacher: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    submission = db.get(models.AssignmentSubmission, submission_id)
+
+    if not submission:
+        raise HTTPException(404, "Submission not found")
+
+    assignment = db.get(models.Assignment, submission.assignment_id)
+
+    if teacher.role == "teacher" and assignment.teacher_id != teacher.id:
+        raise HTTPException(403, "You cannot grade another teacher's submission")
+
+    submission.score = data.score
+    submission.feedback = data.feedback
+    db.commit()
+
+    return {
+        "submission_id": submission.id,
+        "score": submission.score,
+        "feedback": submission.feedback
+    }
+
+
+@router.get("/api/parent/students/{student_id}/performance")
+def parent_student_performance(
+    student_id: int,
+    db: Session = Depends(get_db),
+    parent: models.User = Depends(require_roles("parent"))
+):
+    link = db.scalar(
+        select(models.ParentStudentLink).where(
+            models.ParentStudentLink.parent_id == parent.id,
+            models.ParentStudentLink.student_id == student_id
+        )
+    )
+
+    if not link:
+        raise HTTPException(404, "Linked student not found")
+
+    student = db.get(models.User, student_id)
+
+    attempts = db.scalars(
+        select(models.QuizAttempt).where(
+            models.QuizAttempt.student_id == student_id
+        ).order_by(models.QuizAttempt.completed_at.desc())
+    ).all()
+
+    completed = db.scalar(
+        select(func.count()).select_from(models.LessonProgress).where(
+            models.LessonProgress.student_id == student_id,
+            models.LessonProgress.completed.is_(True)
+        )
+    ) or 0
+
+    total_questions = sum(item.total for item in attempts)
+    total_score = sum(item.score for item in attempts)
+
+    return {
+        "student": user_data(student),
+        "completed_lessons": completed,
+        "quiz_attempts": len(attempts),
+        "average_percentage": round(
+            total_score * 100 / total_questions, 1
+        ) if total_questions else 0,
+        "recent_attempts": [
+            {
+                "id": item.id,
+                "course_id": item.course_id,
+                "score": item.score,
+                "total": item.total,
+                "percentage": round(
+                    item.score * 100 / item.total, 1
+                ) if item.total else 0,
+                "completed_at": item.completed_at
+            }
+            for item in attempts[:10]
+        ]
+    }
