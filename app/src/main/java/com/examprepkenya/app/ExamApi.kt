@@ -295,4 +295,83 @@ object ExamApi {
         request("/api/admin/users/$userId/active", "PATCH", JSONObject().put("is_active", active), token)
     )
 
+
+    suspend fun uploadFile(
+        context: android.content.Context,
+        token: String,
+        uri: android.net.Uri,
+        purpose: String,
+        courseId: Int? = null,
+        assignmentId: Int? = null
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val name = resolver.query(uri, null, null, null, null)?.use { cursor ->
+            val column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (cursor.moveToFirst() && column >= 0) cursor.getString(column) else null
+        } ?: "attachment"
+        val mime = resolver.getType(uri) ?: "application/octet-stream"
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw Exception("Could not read the selected file")
+        if (bytes.isEmpty() || bytes.size > 20 * 1024 * 1024) {
+            throw Exception("Choose a non-empty PDF or image no larger than 20 MB")
+        }
+
+        val boundary = "ExamPrepBoundary" + System.currentTimeMillis()
+        val output = java.io.ByteArrayOutputStream()
+        fun field(key: String, value: String) {
+            output.write("--$boundary\\r\\n".toByteArray())
+            output.write("Content-Disposition: form-data; name=\\"$key\\"\\r\\n\\r\\n".toByteArray())
+            output.write(value.toByteArray(Charsets.UTF_8))
+            output.write("\\r\\n".toByteArray())
+        }
+        field("purpose", purpose)
+        courseId?.let { field("course_id", it.toString()) }
+        assignmentId?.let { field("assignment_id", it.toString()) }
+        val safeName = name.replace("\\", "_").replace("\\r", "").replace("\\n", "").replace("\\"", "_")
+        output.write("--$boundary\\r\\n".toByteArray())
+        output.write("Content-Disposition: form-data; name=\\"file\\"; filename=\\"$safeName\\"\\r\\n".toByteArray())
+        output.write("Content-Type: $mime\\r\\n\\r\\n".toByteArray())
+        output.write(bytes)
+        output.write("\\r\\n--$boundary--\\r\\n".toByteArray())
+
+        val connection = (URL(ApiConfig.BASE_URL + "/api/files/upload").openConnection() as HttpURLConnection)
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 15000
+            connection.readTimeout = 60000
+            connection.doOutput = true
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            connection.outputStream.use { it.write(output.toByteArray()) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            if (status !in 200..299) {
+                val detail = try { JSONObject(response).optString("detail", "Upload failed: $status") }
+                    catch (_: Exception) { "Upload failed: $status" }
+                throw Exception(detail)
+            }
+            JSONObject(response)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    suspend fun files(
+        token: String,
+        purpose: String,
+        courseId: Int? = null,
+        assignmentId: Int? = null
+    ) = JSONArray(withContext(Dispatchers.IO) {
+        val query = mutableListOf("purpose=" + java.net.URLEncoder.encode(purpose, "UTF-8"))
+        courseId?.let { query.add("course_id=$it") }
+        assignmentId?.let { query.add("assignment_id=$it") }
+        request("/api/files?" + query.joinToString("&"), token = token)
+    })
+
+    suspend fun fileSignedUrl(token: String, fileId: Int) = JSONObject(
+        request("/api/files/$fileId/signed-url", token = token)
+    )
+
 }
