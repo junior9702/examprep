@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     payhero_callback_token: str = ""
     payhero_public_base_url: str = ""
     payhero_api_base_url: str = "https://backend.payhero.co.ke"
+    supabase_url: str = ""
+    supabase_secret_key: str = ""
+    supabase_storage_bucket: str = "examprep-files"
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @property
