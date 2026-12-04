@@ -988,6 +988,7 @@ fun ExploreScreen(
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    item { FileLibrarySection(token, "study_material", courseId = course.optInt("id"), allowUpload = false) }
                     item {
                         Button(onClick = {
                             scope.launch {
@@ -1241,7 +1242,8 @@ fun FileLibrarySection(
     token: String,
     purpose: String,
     courseId: Int? = null,
-    assignmentId: Int? = null
+    assignmentId: Int? = null,
+    allowUpload: Boolean = true
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1284,13 +1286,15 @@ fun FileLibrarySection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedButton(
-            onClick = {
-                picker.launch(arrayOf("application/pdf", "image/jpeg", "image/png", "image/webp"))
-            },
-            enabled = !loading
-        ) {
-            Text(if (loading) "Please wait..." else if (purpose == "study_material") "Upload PDF / study image" else "Attach PDF / image")
+        if (allowUpload) {
+            OutlinedButton(
+                onClick = {
+                    picker.launch(arrayOf("application/pdf", "image/jpeg", "image/png", "image/webp"))
+                },
+                enabled = !loading
+            ) {
+                Text(if (loading) "Please wait..." else if (purpose == "study_material") "Upload PDF / study image" else "Attach PDF / image")
+            }
         }
         if (message.isNotBlank()) {
             Text(message, color = if (message.contains("successfully")) BrandGreen else MaterialTheme.colorScheme.error, fontSize = 12.sp)
