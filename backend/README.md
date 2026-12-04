@@ -80,7 +80,7 @@ Configure these environment variables in Vercel for Production, Preview and Deve
 
 - `DATABASE_URL` — Supabase PostgreSQL connection string.
 - `SUPABASE_URL` — Supabase Project URL (for example, `https://your-project.supabase.co`).
-- `SUPABASE_SECRET_KEY` — server-only Supabase secret API key. Never expose it in Android code or commit it to Git.
+- `SUPABASE_SECRET_KEY` (or the existing `SUPABASE_SERVICE_ROLE_KEY` name) — server-only Supabase secret API key. Never expose it in Android code or commit it to Git.
 - `SUPABASE_STORAGE_BUCKET` — private bucket name; this project uses `examprep-files`.
 
 The private bucket must already exist. The FastAPI API uses the secret key only on the server to upload files and create 10-minute signed download URLs. The Android app never receives the secret key.
