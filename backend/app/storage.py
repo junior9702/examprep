@@ -1,7 +1,6 @@
 """Authenticated file uploads backed by a private Supabase Storage bucket."""
 from __future__ import annotations
 
-import secrets
 import uuid
 from pathlib import Path
 from urllib.parse import quote
@@ -27,7 +26,6 @@ MIME_BY_SIGNATURE = {
     b"\xff\xd8\xff": ("image/jpeg", ".jpg"),
     b"\x89PNG\r\n\x1a\n": ("image/png", ".png"),
 }
-ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
 
 def current_user(
@@ -83,7 +81,13 @@ def _can_access(item: models.FileAsset, user: models.User, db: Session) -> bool:
         return bool(course and (course.is_published or course.created_by == user.id))
     if item.assignment_id is not None:
         assignment = db.get(models.Assignment, item.assignment_id)
-        return bool(assignment and assignment.teacher_id == user.id)
+        if not assignment:
+            return False
+        if user.role in {"teacher", "administrator"}:
+            return user.role == "administrator" or assignment.teacher_id == user.id
+        uploader = db.get(models.User, item.uploader_id)
+        # Students can see teacher-provided assignment files, but not other students' uploads.
+        return bool(user.role == "student" and uploader and uploader.role in {"teacher", "administrator"})
     return False
 
 
@@ -227,8 +231,10 @@ async def file_signed_url(
         signed = payload.get("signedURL") or payload.get("signedUrl")
         if not signed:
             raise HTTPException(502, "Supabase did not return a download link")
-        if signed.startswith("/"):
+        if signed.startswith("/storage/v1/"):
             signed = base + signed
+        elif signed.startswith("/"):
+            signed = base + "/storage/v1" + signed
         return {"url": signed, "expires_in": 600, "file": _file_json(item)}
     except httpx.HTTPError:
         raise HTTPException(502, "Could not connect to Supabase Storage")
