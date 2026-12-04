@@ -319,20 +319,20 @@ object ExamApi {
         val boundary = "ExamPrepBoundary" + System.currentTimeMillis()
         val output = java.io.ByteArrayOutputStream()
         fun field(key: String, value: String) {
-            output.write("--$boundary\\r\\n".toByteArray())
-            output.write("Content-Disposition: form-data; name=\\"$key\\"\\r\\n\\r\\n".toByteArray())
+            output.write("--$boundary\r\n".toByteArray())
+            output.write("Content-Disposition: form-data; name=\\"$key\\"\r\n\r\n".toByteArray())
             output.write(value.toByteArray(Charsets.UTF_8))
-            output.write("\\r\\n".toByteArray())
+            output.write("\r\n".toByteArray())
         }
         field("purpose", purpose)
         courseId?.let { field("course_id", it.toString()) }
         assignmentId?.let { field("assignment_id", it.toString()) }
-        val safeName = name.replace("\\", "_").replace("\\r", "").replace("\\n", "").replace("\\"", "_")
-        output.write("--$boundary\\r\\n".toByteArray())
-        output.write("Content-Disposition: form-data; name=\\"file\\"; filename=\\"$safeName\\"\\r\\n".toByteArray())
-        output.write("Content-Type: $mime\\r\\n\\r\\n".toByteArray())
+        val safeName = name.replace("\\", "_").replace("\r", "").replace("\n", "").replace("\\"", "_")
+        output.write("--$boundary\r\n".toByteArray())
+        output.write("Content-Disposition: form-data; name=\\"file\\"; filename=\\"$safeName\\"\r\n".toByteArray())
+        output.write("Content-Type: $mime\r\n\r\n".toByteArray())
         output.write(bytes)
-        output.write("\\r\\n--$boundary--\\r\\n".toByteArray())
+        output.write("\r\n--$boundary--\r\n".toByteArray())
 
         val connection = (URL(ApiConfig.BASE_URL + "/api/files/upload").openConnection() as HttpURLConnection)
         try {
