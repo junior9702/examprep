@@ -309,53 +309,66 @@ object ExamApi {
             val column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
             if (cursor.moveToFirst() && column >= 0) cursor.getString(column) else null
         } ?: "attachment"
-        val mime = resolver.getType(uri) ?: "application/octet-stream"
+        val safeName = name.substringAfterLast('/').take(255)
+        val extension = safeName.substringAfterLast('.', "").lowercase()
+        val mime = when (extension) {
+            "pdf" -> "application/pdf"
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            else -> throw Exception("Choose a PDF, JPG, PNG or WEBP file")
+        }
         val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
             ?: throw Exception("Could not read the selected file")
         if (bytes.isEmpty() || bytes.size > 20 * 1024 * 1024) {
-            throw Exception("Choose a non-empty PDF or image no larger than 20 MB")
+            throw Exception("Choose a non-empty file no larger than 20 MB")
         }
 
-        val boundary = "ExamPrepBoundary" + System.currentTimeMillis()
-        val output = java.io.ByteArrayOutputStream()
-        fun field(key: String, value: String) {
-            output.write("--$boundary\r\n".toByteArray())
-            output.write("Content-Disposition: form-data; name=\\"$key\\"\r\n\r\n".toByteArray())
-            output.write(value.toByteArray(Charsets.UTF_8))
-            output.write("\r\n".toByteArray())
-        }
-        field("purpose", purpose)
-        courseId?.let { field("course_id", it.toString()) }
-        assignmentId?.let { field("assignment_id", it.toString()) }
-        val safeName = name.replace("\\", "_").replace("\r", "").replace("\n", "").replace("\\"", "_")
-        output.write("--$boundary\r\n".toByteArray())
-        output.write("Content-Disposition: form-data; name=\\"file\\"; filename=\\"$safeName\\"\r\n".toByteArray())
-        output.write("Content-Type: $mime\r\n\r\n".toByteArray())
-        output.write(bytes)
-        output.write("\r\n--$boundary--\r\n".toByteArray())
-
-        val connection = (URL(ApiConfig.BASE_URL + "/api/files/upload").openConnection() as HttpURLConnection)
+        // Ask the authenticated API for a one-time upload URL. File bytes go
+        // directly to Supabase so they do not pass through Vercel's body limit.
+        val init = JSONObject(
+            request(
+                "/api/files/create-upload",
+                "POST",
+                JSONObject()
+                    .put("filename", safeName)
+                    .put("content_type", mime)
+                    .put("size_bytes", bytes.size)
+                    .put("purpose", purpose)
+                    .apply {
+                        courseId?.let { put("course_id", it) }
+                        assignmentId?.let { put("assignment_id", it) }
+                    },
+                token
+            )
+        )
+        val uploadUrl = init.optString("upload_url")
+        if (uploadUrl.isBlank()) throw Exception("Server did not return an upload link")
+        val uploadConnection = (URL(uploadUrl).openConnection() as HttpURLConnection)
         try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = 15000
-            connection.readTimeout = 60000
-            connection.doOutput = true
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Authorization", "Bearer $token")
-            connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-            connection.outputStream.use { it.write(output.toByteArray()) }
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            uploadConnection.requestMethod = "PUT"
+            uploadConnection.connectTimeout = 15000
+            uploadConnection.readTimeout = 60000
+            uploadConnection.doOutput = true
+            uploadConnection.setRequestProperty("Content-Type", mime)
+            uploadConnection.setFixedLengthStreamingMode(bytes.size)
+            uploadConnection.outputStream.use { it.write(bytes) }
+            val status = uploadConnection.responseCode
             if (status !in 200..299) {
-                val detail = try { JSONObject(response).optString("detail", "Upload failed: $status") }
-                    catch (_: Exception) { "Upload failed: $status" }
-                throw Exception(detail)
+                val detail = uploadConnection.errorStream?.bufferedReader()?.use { it.readText() }
+                throw Exception(detail?.take(300)?.ifBlank { null } ?: "Supabase upload failed: $status")
             }
-            JSONObject(response)
         } finally {
-            connection.disconnect()
+            uploadConnection.disconnect()
         }
+
+        JSONObject(
+            request(
+                "/api/files/${init.optInt("file_id")}/complete",
+                "POST",
+                token = token
+            )
+        )
     }
 
     suspend fun files(
