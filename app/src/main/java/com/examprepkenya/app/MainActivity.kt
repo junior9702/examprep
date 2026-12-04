@@ -594,6 +594,7 @@ fun DashboardScreen(
             }
             "teacher" -> {
                 item { Text("Teaching overview", fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                item { FileLibrarySection(token, "study_material") }
                 item {
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
