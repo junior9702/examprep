@@ -1317,7 +1317,7 @@ fun FileLibrarySection(
                     },
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                 ) {
-                    Text("↗ \${asset.optString("original_name")}", fontSize = 12.sp)
+                    Text("↗ ${asset.optString("original_name")}", fontSize = 12.sp)
                 }
             }
         }
