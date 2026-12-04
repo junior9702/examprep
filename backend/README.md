@@ -87,7 +87,9 @@ The private bucket must already exist. The FastAPI API uses the secret key only 
 
 File API:
 
-- `POST /api/files/upload` — authenticated multipart upload. Use `purpose=study_material` for teacher/administrator PDFs and images, or `purpose=assignment_attachment` with `assignment_id` for assignment files.
+- `POST /api/files/create-upload` — authenticated request for a one-time upload URL. Use `purpose=study_material` for teacher/administrator PDFs and images, or `purpose=assignment_attachment` with `assignment_id` for assignment files.
+- The Android app uploads file bytes directly to Supabase using that temporary URL, avoiding Vercel request-body limits.
+- `POST /api/files/{file_id}/complete` — verifies the uploaded object and makes its metadata visible.
 - `GET /api/files` — list files the signed-in user is allowed to access. Optional filters: `purpose`, `course_id`, `assignment_id`.
 - `GET /api/files/{file_id}/signed-url` — create a private download URL valid for 10 minutes.
 
