@@ -950,10 +950,6 @@ with TestClient(app) as client:
         f"/api/announcements/{class_announcement.json()['id']}/read", headers=client.headers
     ) if False else None
 
-    print("\nALL MANAGEMENT API TESTS PASSED")
-
-temp_dir.cleanup()
-
 
     # Timetable planning, overlap protection and role-scoped visibility.
     timetable_term = client.post(
@@ -1006,3 +1002,9 @@ temp_dir.cleanup()
         headers=admin_headers, json={"status":"cancelled"})
     check(cancelled_timetable.status_code == 200 and cancelled_timetable.json()["status"] == "cancelled",
           "Administrator can cancel a timetable slot during an open term")
+
+
+    print("\nALL MANAGEMENT API TESTS PASSED")
+
+temp_dir.cleanup()
+
