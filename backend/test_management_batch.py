@@ -359,6 +359,49 @@ with TestClient(app) as client:
         "Class listing reports enrolment and teacher totals"
     )
 
+    # Class attendance is restricted to assigned teachers and administrators.
+    attendance = client.post(
+        f"/api/classes/{class_id}/attendance", headers=teacher_headers,
+        json={"student_id": student_record["id"], "attendance_date": "2026-12-05",
+              "status": "present", "note": "On time"}
+    )
+    check(attendance.status_code == 201, "Assigned teacher records class attendance")
+
+    duplicate_attendance = client.post(
+        f"/api/classes/{class_id}/attendance", headers=teacher_headers,
+        json={"student_id": student_record["id"], "attendance_date": "2026-12-05",
+              "status": "absent"}
+    )
+    check(duplicate_attendance.status_code == 409, "Duplicate daily attendance is rejected")
+
+    attendance_list = client.get(
+        f"/api/classes/{class_id}/attendance?attendance_date=2026-12-05",
+        headers=teacher_headers
+    )
+    check(
+        attendance_list.status_code == 200
+        and attendance_list.json()[0]["student_name"] == "Test Student"
+        and attendance_list.json()[0]["status"] == "present",
+        "Assigned teacher can view class attendance for a date"
+    )
+
+    parent_attendance = client.get(
+        f"/api/parent/students/{student_record['id']}/attendance",
+        headers=parent_headers
+    )
+    check(
+        parent_attendance.status_code == 200
+        and len(parent_attendance.json()) == 1
+        and parent_attendance.json()[0]["school_name"] == "Rongo Test Secondary",
+        "Parent can view linked student's attendance"
+    )
+
+    unlinked_attendance = client.get(
+        f"/api/parent/students/{teacher_id}/attendance",
+        headers=parent_headers
+    )
+    check(unlinked_attendance.status_code == 404, "Parent cannot view unlinked student's attendance")
+
     # Role protection.
     forbidden = client.get(
         "/api/admin/users",
