@@ -2204,3 +2204,164 @@ def teacher_examination_analytics(
             raise HTTPException(404,"Published examination not found in your assigned classes")
     return {"teacher":{"id":teacher.id,"name":teacher.full_name},
             **build_examination_analytics(classes,db,exam_id)}
+
+
+class LiveSessionCreate(BaseModel):
+    class_id: int
+    title: str = Field(min_length=3, max_length=180)
+    description: str = Field(default="", max_length=5000)
+    starts_at: datetime
+    ends_at: datetime
+    meeting_url: str = Field(min_length=8, max_length=1000)
+
+
+class LiveSessionStatusUpdate(BaseModel):
+    status: str
+
+
+def validate_live_url(value: str, field_name: str):
+    from urllib.parse import urlparse
+    parsed = urlparse(value.strip())
+    if parsed.scheme not in {"https", "http"} or not parsed.netloc:
+        raise HTTPException(422, f"{field_name} must be a valid http or https URL")
+    return value.strip()
+
+
+def live_session_data(session, db, student_id=None):
+    teacher = db.get(models.User, session.teacher_id)
+    participation = None
+    if student_id is not None:
+        participation = db.scalar(select(models.LiveSessionParticipation.id).where(
+            models.LiveSessionParticipation.session_id == session.id,
+            models.LiveSessionParticipation.student_id == student_id
+        ))
+    return {
+        "id": session.id, "class_id": session.class_id, "title": session.title,
+        "description": session.description, "starts_at": session.starts_at,
+        "ends_at": session.ends_at, "meeting_url": session.meeting_url,
+        "recording_url": session.recording_url, "status": session.status,
+        "teacher_id": session.teacher_id, "teacher_name": teacher.full_name if teacher else "Teacher",
+        "joined": bool(participation) if student_id is not None else None
+    }
+
+
+@router.post("/api/teacher/live-sessions", status_code=201)
+def create_live_session(
+    data: LiveSessionCreate, db: Session = Depends(get_db),
+    teacher: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    school_class = db.get(models.SchoolClass, data.class_id)
+    if not school_class:
+        raise HTTPException(404, "Class not found")
+    if teacher.role == "teacher" and not db.scalar(select(models.TeacherClassAssignment.id).where(
+        models.TeacherClassAssignment.class_id == data.class_id,
+        models.TeacherClassAssignment.teacher_id == teacher.id
+    )):
+        raise HTTPException(403, "You can only schedule sessions for classes you teach")
+    if data.ends_at <= data.starts_at:
+        raise HTTPException(422, "Session end must be after its start")
+    meeting_url = validate_live_url(data.meeting_url, "meeting_url")
+    session = models.LiveClassSession(
+        class_id=data.class_id, teacher_id=teacher.id, title=data.title.strip(),
+        description=data.description.strip(), starts_at=data.starts_at,
+        ends_at=data.ends_at, meeting_url=meeting_url
+    )
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+    return live_session_data(session, db)
+
+
+@router.get("/api/teacher/live-sessions")
+def teacher_live_sessions(
+    db: Session = Depends(get_db),
+    teacher: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    query = select(models.LiveClassSession)
+    if teacher.role == "teacher":
+        assigned_ids = select(models.TeacherClassAssignment.class_id).where(
+            models.TeacherClassAssignment.teacher_id == teacher.id
+        )
+        query = query.where(models.LiveClassSession.class_id.in_(assigned_ids))
+    rows = db.scalars(query.order_by(models.LiveClassSession.starts_at.desc())).all()
+    return [live_session_data(item, db) for item in rows]
+
+
+@router.get("/api/student/live-sessions")
+def student_live_sessions(
+    db: Session = Depends(get_db),
+    student: models.User = Depends(require_roles("student"))
+):
+    class_ids = select(models.SchoolEnrollment.class_id).where(
+        models.SchoolEnrollment.student_id == student.id
+    )
+    rows = db.scalars(select(models.LiveClassSession).where(
+        models.LiveClassSession.class_id.in_(class_ids),
+        models.LiveClassSession.status.in_(["scheduled", "live", "completed"])
+    ).order_by(models.LiveClassSession.starts_at.desc())).all()
+    return [live_session_data(item, db, student.id) for item in rows]
+
+
+@router.get("/api/parent/students/{student_id}/live-sessions")
+def parent_student_live_sessions(
+    student_id: int, db: Session = Depends(get_db),
+    parent: models.User = Depends(require_roles("parent"))
+):
+    linked = db.scalar(select(models.ParentStudentLink.id).where(
+        models.ParentStudentLink.parent_id == parent.id,
+        models.ParentStudentLink.student_id == student_id
+    ))
+    if not linked:
+        raise HTTPException(404, "Learner not found")
+    class_ids = select(models.SchoolEnrollment.class_id).where(
+        models.SchoolEnrollment.student_id == student_id
+    )
+    rows = db.scalars(select(models.LiveClassSession).where(
+        models.LiveClassSession.class_id.in_(class_ids),
+        models.LiveClassSession.status.in_(["scheduled", "live", "completed"])
+    ).order_by(models.LiveClassSession.starts_at.desc())).all()
+    return [live_session_data(item, db, student_id) for item in rows]
+
+
+@router.patch("/api/teacher/live-sessions/{session_id}/status")
+def update_live_session_status(
+    session_id: int, data: LiveSessionStatusUpdate, db: Session = Depends(get_db),
+    teacher: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    if data.status not in {"scheduled", "live", "completed", "cancelled"}:
+        raise HTTPException(422, "Invalid session status")
+    session = db.get(models.LiveClassSession, session_id)
+    if not session:
+        raise HTTPException(404, "Session not found")
+    if teacher.role == "teacher" and session.teacher_id != teacher.id:
+        raise HTTPException(403, "Only the session teacher can change its status")
+    session.status = data.status
+    db.commit()
+    db.refresh(session)
+    return live_session_data(session, db)
+
+
+@router.post("/api/student/live-sessions/{session_id}/join")
+def record_live_session_join(
+    session_id: int, db: Session = Depends(get_db),
+    student: models.User = Depends(require_roles("student"))
+):
+    session = db.get(models.LiveClassSession, session_id)
+    if not session or session.status not in {"scheduled", "live"}:
+        raise HTTPException(404, "Available live session not found")
+    enrolled = db.scalar(select(models.SchoolEnrollment.id).where(
+        models.SchoolEnrollment.class_id == session.class_id,
+        models.SchoolEnrollment.student_id == student.id
+    ))
+    if not enrolled:
+        raise HTTPException(404, "Session not found")
+    record = db.scalar(select(models.LiveSessionParticipation).where(
+        models.LiveSessionParticipation.session_id == session_id,
+        models.LiveSessionParticipation.student_id == student.id
+    ))
+    if not record:
+        record = models.LiveSessionParticipation(session_id=session_id, student_id=student.id)
+        db.add(record)
+        db.commit()
+        db.refresh(record)
+    return {"session_id": session_id, "joined": True, "joined_at": record.joined_at}
