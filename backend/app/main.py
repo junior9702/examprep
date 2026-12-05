@@ -324,3 +324,6 @@ app.include_router(communication_router)
 
 from .wellbeing import router as wellbeing_router
 app.include_router(wellbeing_router)
+
+from .study_planner import router as study_planner_router
+app.include_router(study_planner_router)
