@@ -827,6 +827,278 @@ def parent_linked_students(
     ]
 
 
+class SchoolExamCreate(BaseModel):
+    title: str = Field(min_length=2, max_length=180)
+    exam_type: str = Field(default="internal", pattern="^(internal|midterm|endterm|mock|national)$")
+    start_date: date
+    end_date: date
+
+
+class ExamPaperCreate(BaseModel):
+    subject: str = Field(min_length=2, max_length=120)
+    paper_name: str = Field(default="Paper 1", min_length=1, max_length=120)
+    exam_date: date
+    start_time: str = Field(pattern="^(?:[01]\\d|2[0-3]):[0-5]\\d$")
+    end_time: str = Field(pattern="^(?:[01]\\d|2[0-3]):[0-5]\\d$")
+    venue: str = Field(default="", max_length=120)
+    max_marks: int = Field(default=100, ge=1, le=1000)
+    teacher_id: int
+
+
+class ExamMarkUpdate(BaseModel):
+    score: float = Field(ge=0)
+    teacher_comment: str = Field(default="", max_length=1000)
+
+
+def exam_access(class_id, actor, db):
+    school_class = db.get(models.SchoolClass, class_id)
+    if not school_class:
+        raise HTTPException(404, "Class not found")
+    if actor.role == "teacher" and not db.scalar(select(models.TeacherClassAssignment.id).where(
+        models.TeacherClassAssignment.class_id == class_id,
+        models.TeacherClassAssignment.teacher_id == actor.id
+    )):
+        raise HTTPException(403, "You are not assigned to this class")
+    return school_class
+
+
+def exam_data(exam):
+    return {"id": exam.id, "class_id": exam.class_id, "title": exam.title,
+            "exam_type": exam.exam_type, "academic_year": exam.academic_year,
+            "start_date": exam.start_date, "end_date": exam.end_date,
+            "status": exam.status}
+
+
+def exam_paper_data(paper, teacher=None):
+    return {"id": paper.id, "exam_id": paper.exam_id, "subject": paper.subject,
+            "paper_name": paper.paper_name, "exam_date": paper.exam_date,
+            "start_time": paper.start_time, "end_time": paper.end_time,
+            "venue": paper.venue, "max_marks": paper.max_marks,
+            "teacher_id": paper.teacher_id, "teacher_name": teacher.full_name if teacher else None,
+            "status": paper.status}
+
+
+@router.post("/api/admin/classes/{class_id}/exams", status_code=201)
+def create_school_exam(class_id: int, data: SchoolExamCreate,
+                       db: Session = Depends(get_db),
+                       admin: models.User = Depends(require_roles("administrator"))):
+    school_class = db.get(models.SchoolClass, class_id)
+    if not school_class:
+        raise HTTPException(404, "Class not found")
+    if data.start_date > data.end_date:
+        raise HTTPException(422, "Exam start date must be on or before end date")
+    title = data.title.strip()
+    if db.scalar(select(models.SchoolExam.id).where(
+        models.SchoolExam.class_id == class_id,
+        models.SchoolExam.title == title,
+        models.SchoolExam.academic_year == school_class.academic_year
+    )):
+        raise HTTPException(409, "An exam with this title already exists for the class and year")
+    exam = models.SchoolExam(class_id=class_id, title=title, exam_type=data.exam_type,
+        academic_year=school_class.academic_year, start_date=data.start_date,
+        end_date=data.end_date, created_by=admin.id)
+    db.add(exam)
+    db.commit()
+    db.refresh(exam)
+    return exam_data(exam)
+
+
+@router.get("/api/classes/{class_id}/exams")
+def list_school_exams(class_id: int, db: Session = Depends(get_db),
+                      actor: models.User = Depends(require_roles("teacher", "administrator"))):
+    exam_access(class_id, actor, db)
+    exams = db.scalars(select(models.SchoolExam).where(
+        models.SchoolExam.class_id == class_id
+    ).order_by(models.SchoolExam.start_date.desc(), models.SchoolExam.id.desc())).all()
+    return [exam_data(item) for item in exams]
+
+
+@router.post("/api/exams/{exam_id}/papers", status_code=201)
+def create_exam_paper(exam_id: int, data: ExamPaperCreate, db: Session = Depends(get_db),
+                      actor: models.User = Depends(require_roles("teacher", "administrator"))):
+    exam = db.get(models.SchoolExam, exam_id)
+    if not exam:
+        raise HTTPException(404, "Exam not found")
+    exam_access(exam.class_id, actor, db)
+    if exam.status != "draft":
+        raise HTTPException(409, "Exam schedule is locked after publication")
+    if not (exam.start_date <= data.exam_date <= exam.end_date):
+        raise HTTPException(422, "Paper date must fall within the exam date range")
+    if data.start_time >= data.end_time:
+        raise HTTPException(422, "Paper end time must be after start time")
+    assignment = db.scalar(select(models.TeacherClassAssignment).where(
+        models.TeacherClassAssignment.class_id == exam.class_id,
+        models.TeacherClassAssignment.teacher_id == data.teacher_id,
+        models.TeacherClassAssignment.subject == data.subject.strip()
+    ))
+    if not assignment:
+        raise HTTPException(422, "Selected teacher is not assigned to this subject in the class")
+    if actor.role == "teacher" and data.teacher_id != actor.id:
+        raise HTTPException(403, "Teachers can only schedule papers assigned to themselves")
+    same_day = db.execute(select(models.ExamPaper, models.SchoolExam).join(
+        models.SchoolExam, models.SchoolExam.id == models.ExamPaper.exam_id
+    ).where(models.SchoolExam.class_id == exam.class_id,
+            models.ExamPaper.exam_date == data.exam_date)).all()
+    for existing, _other_exam in same_day:
+        if data.start_time < existing.end_time and data.end_time > existing.start_time:
+            raise HTTPException(409, "This paper overlaps another scheduled paper for the class")
+    paper = models.ExamPaper(exam_id=exam_id, subject=data.subject.strip(),
+        paper_name=data.paper_name.strip(), exam_date=data.exam_date,
+        start_time=data.start_time, end_time=data.end_time, venue=data.venue.strip(),
+        max_marks=data.max_marks, teacher_id=data.teacher_id)
+    db.add(paper)
+    db.commit()
+    db.refresh(paper)
+    return exam_paper_data(paper, db.get(models.User, paper.teacher_id))
+
+
+@router.get("/api/exams/{exam_id}/papers")
+def list_exam_papers(exam_id: int, db: Session = Depends(get_db),
+                     actor: models.User = Depends(require_roles("teacher", "administrator"))):
+    exam = db.get(models.SchoolExam, exam_id)
+    if not exam:
+        raise HTTPException(404, "Exam not found")
+    exam_access(exam.class_id, actor, db)
+    rows = db.execute(select(models.ExamPaper, models.User).join(
+        models.User, models.User.id == models.ExamPaper.teacher_id
+    ).where(models.ExamPaper.exam_id == exam_id).order_by(
+        models.ExamPaper.exam_date, models.ExamPaper.start_time)).all()
+    return [exam_paper_data(paper, teacher) for paper, teacher in rows]
+
+
+@router.post("/api/exam-papers/{paper_id}/marks/{student_id}")
+def save_exam_mark(paper_id: int, student_id: int, data: ExamMarkUpdate,
+                   db: Session = Depends(get_db),
+                   actor: models.User = Depends(require_roles("teacher", "administrator"))):
+    paper = db.get(models.ExamPaper, paper_id)
+    if not paper:
+        raise HTTPException(404, "Exam paper not found")
+    exam = db.get(models.SchoolExam, paper.exam_id)
+    exam_access(exam.class_id, actor, db)
+    if paper.status != "draft" or exam.status != "draft":
+        raise HTTPException(409, "Marks are locked after submission or exam publication")
+    if actor.role == "teacher" and paper.teacher_id != actor.id:
+        raise HTTPException(403, "Only the assigned subject teacher can enter these marks")
+    if data.score > paper.max_marks:
+        raise HTTPException(422, "Score cannot exceed the paper maximum marks")
+    if not db.scalar(select(models.SchoolEnrollment.id).where(
+        models.SchoolEnrollment.class_id == exam.class_id,
+        models.SchoolEnrollment.student_id == student_id
+    )):
+        raise HTTPException(404, "Student is not enrolled in this class")
+    mark = db.scalar(select(models.ExamMark).where(
+        models.ExamMark.paper_id == paper_id, models.ExamMark.student_id == student_id
+    ))
+    if not mark:
+        mark = models.ExamMark(paper_id=paper_id, student_id=student_id,
+            score=data.score, teacher_comment=data.teacher_comment.strip(), entered_by=actor.id)
+        db.add(mark)
+    else:
+        mark.score = data.score
+        mark.teacher_comment = data.teacher_comment.strip()
+        mark.entered_by = actor.id
+    db.commit()
+    db.refresh(mark)
+    return {"id": mark.id, "paper_id": paper_id, "student_id": student_id,
+            "score": mark.score, "max_marks": paper.max_marks}
+
+
+@router.post("/api/exam-papers/{paper_id}/submit")
+def submit_exam_paper_marks(paper_id: int, db: Session = Depends(get_db),
+                            actor: models.User = Depends(require_roles("teacher", "administrator"))):
+    paper = db.get(models.ExamPaper, paper_id)
+    if not paper:
+        raise HTTPException(404, "Exam paper not found")
+    exam = db.get(models.SchoolExam, paper.exam_id)
+    exam_access(exam.class_id, actor, db)
+    if actor.role == "teacher" and paper.teacher_id != actor.id:
+        raise HTTPException(403, "Only the assigned subject teacher can submit marks")
+    if paper.status != "draft":
+        raise HTTPException(409, "Paper marks have already been submitted")
+    enrolled = db.scalar(select(func.count()).select_from(models.SchoolEnrollment).where(
+        models.SchoolEnrollment.class_id == exam.class_id
+    )) or 0
+    entered = db.scalar(select(func.count()).select_from(models.ExamMark).where(
+        models.ExamMark.paper_id == paper_id
+    )) or 0
+    if entered != enrolled:
+        raise HTTPException(409, f"Enter marks for all {enrolled} enrolled learners before submission")
+    paper.status = "submitted"
+    db.commit()
+    return {"paper_id": paper_id, "status": paper.status, "marks_count": entered}
+
+
+@router.patch("/api/admin/exam-papers/{paper_id}/approve")
+def approve_exam_paper(paper_id: int, db: Session = Depends(get_db),
+                       admin: models.User = Depends(require_roles("administrator"))):
+    paper = db.get(models.ExamPaper, paper_id)
+    if not paper:
+        raise HTTPException(404, "Exam paper not found")
+    if paper.status != "submitted":
+        raise HTTPException(409, "Only submitted paper marks can be approved")
+    paper.status = "approved"
+    paper.approved_by = admin.id
+    paper.approved_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"paper_id": paper_id, "status": paper.status,
+            "approved_by": admin.id, "approved_at": paper.approved_at}
+
+
+@router.patch("/api/admin/exams/{exam_id}/publish")
+def publish_school_exam(exam_id: int, db: Session = Depends(get_db),
+                        admin: models.User = Depends(require_roles("administrator"))):
+    exam = db.get(models.SchoolExam, exam_id)
+    if not exam:
+        raise HTTPException(404, "Exam not found")
+    papers = db.scalars(select(models.ExamPaper).where(models.ExamPaper.exam_id == exam_id)).all()
+    if not papers or any(paper.status != "approved" for paper in papers):
+        raise HTTPException(409, "All exam papers must have approved marks before results can be published")
+    exam.status = "published"
+    db.commit()
+    return exam_data(exam)
+
+
+@router.get("/api/classes/{class_id}/exams/{exam_id}/results")
+def school_exam_results(class_id: int, exam_id: int, db: Session = Depends(get_db),
+                        actor: models.User = Depends(require_roles("teacher", "administrator"))):
+    exam = db.get(models.SchoolExam, exam_id)
+    if not exam or exam.class_id != class_id:
+        raise HTTPException(404, "Exam not found")
+    exam_access(class_id, actor, db)
+    papers = db.scalars(select(models.ExamPaper).where(
+        models.ExamPaper.exam_id == exam_id, models.ExamPaper.status == "approved"
+    ).order_by(models.ExamPaper.subject, models.ExamPaper.paper_name)).all()
+    students = db.scalars(select(models.User).join(
+        models.SchoolEnrollment, models.SchoolEnrollment.student_id == models.User.id
+    ).where(models.SchoolEnrollment.class_id == class_id,
+            models.User.role == "student", models.User.is_active.is_(True))
+        .order_by(models.User.full_name)).all()
+    rows = []
+    for student in students:
+        subject_totals = {}
+        total_score = total_max = 0
+        for paper in papers:
+            mark = db.scalar(select(models.ExamMark).where(
+                models.ExamMark.paper_id == paper.id,
+                models.ExamMark.student_id == student.id
+            ))
+            bucket = subject_totals.setdefault(paper.subject, {"subject":paper.subject,"score":0,"max_marks":0})
+            if mark:
+                bucket["score"] += mark.score
+                total_score += mark.score
+            bucket["max_marks"] += paper.max_marks
+            total_max += paper.max_marks
+        rows.append({"student_id":student.id,"student_name":student.full_name,
+            "subjects":list(subject_totals.values()),"total_score":total_score,
+            "total_max_marks":total_max,
+            "percentage":round(total_score*100/total_max,1) if total_max else None})
+    ranked = sorted(rows,key=lambda row:(row["percentage"] is None,-(row["percentage"] or 0),row["student_name"]))
+    for index,row in enumerate(ranked,1):
+        row["rank"] = index if row["percentage"] is not None else None
+    return {"exam":exam_data(exam),"papers":[exam_paper_data(item) for item in papers],
+            "results":ranked,"published":exam.status == "published"}
+
+
 class AcademicTermCreate(BaseModel):
     academic_year: str = Field(min_length=4, max_length=12)
     term_number: int = Field(ge=1, le=3)
