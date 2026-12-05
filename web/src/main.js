@@ -68,8 +68,8 @@ async function refresh() {
   try {
     const role = user.role;
     if (role === "student") {
-      const [stats, assignments, materials, practiceCourses, studentExams, studentLiveSessions] = await Promise.all([
-        request("/api/student/dashboard"), request("/api/student/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/student/exams"), request("/api/student/live-sessions")
+      const [stats, assignments, materials, practiceCourses, studentExams, studentLiveSessions, studyPlan] = await Promise.all([
+        request("/api/student/dashboard"), request("/api/student/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/student/exams"), request("/api/student/live-sessions"), request("/api/student/study-plan")
       ]);
       Object.assign(state, { stats, assignments, materials, practiceCourses, studentExams, studentLiveSessions, studyPlan });
       state.myWellbeingReports = await request("/api/wellbeing/my-reports");
