@@ -240,6 +240,52 @@ class AcademicTerm(Base):
     )
 
 
+class SchoolExam(Base):
+    __tablename__ = "school_exams"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    class_id: Mapped[int] = mapped_column(ForeignKey("school_classes.id"), index=True)
+    title: Mapped[str] = mapped_column(String(180))
+    exam_type: Mapped[str] = mapped_column(String(40), default="internal")
+    academic_year: Mapped[str] = mapped_column(String(12), index=True)
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("class_id", "title", "academic_year"),)
+
+
+class ExamPaper(Base):
+    __tablename__ = "exam_papers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exam_id: Mapped[int] = mapped_column(ForeignKey("school_exams.id"), index=True)
+    subject: Mapped[str] = mapped_column(String(120))
+    paper_name: Mapped[str] = mapped_column(String(120), default="Paper 1")
+    exam_date: Mapped[date] = mapped_column(Date, index=True)
+    start_time: Mapped[str] = mapped_column(String(5))
+    end_time: Mapped[str] = mapped_column(String(5))
+    venue: Mapped[str] = mapped_column(String(120), default="")
+    max_marks: Mapped[int] = mapped_column(Integer, default=100)
+    teacher_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("exam_id", "subject", "paper_name"),)
+
+
+class ExamMark(Base):
+    __tablename__ = "exam_marks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    paper_id: Mapped[int] = mapped_column(ForeignKey("exam_papers.id"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    score: Mapped[float] = mapped_column()
+    teacher_comment: Mapped[str] = mapped_column(String(1000), default="")
+    entered_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
+    __table_args__ = (UniqueConstraint("paper_id", "student_id"),)
+
+
 class TermReportCardRecord(Base):
     __tablename__ = "term_report_card_records"
     id: Mapped[int] = mapped_column(primary_key=True)
