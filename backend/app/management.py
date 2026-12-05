@@ -2941,3 +2941,133 @@ def update_calendar_event_status(
     db.commit()
     db.refresh(item)
     return calendar_event_data(item, db)
+
+
+# CBC competency outcomes and learner evidence portfolios.
+class CompetencyOutcomeCreate(BaseModel):
+    class_level: str = Field(min_length=1, max_length=80)
+    learning_area: str = Field(min_length=1, max_length=120)
+    strand: str = Field(default="", max_length=160)
+    sub_strand: str = Field(default="", max_length=160)
+    outcome: str = Field(min_length=8, max_length=3000)
+
+class CompetencyAssessmentCreate(BaseModel):
+    student_id: int = Field(gt=0)
+    achievement_level: str = Field(pattern="^(exceeding|meeting|approaching|emerging)$")
+    evidence: str = Field(min_length=5, max_length=5000)
+    assessed_on: date | None = None
+
+def competency_outcome_data(item):
+    return {"id": item.id, "school_id": item.school_id, "class_level": item.class_level,
+        "learning_area": item.learning_area, "strand": item.strand, "sub_strand": item.sub_strand,
+        "outcome": item.outcome, "is_active": item.is_active}
+
+def competency_assessment_data(item, db):
+    outcome = db.get(models.CompetencyOutcome, item.outcome_id)
+    teacher = db.get(models.User, item.teacher_id)
+    return {"id": item.id, "outcome_id": item.outcome_id, "class_id": item.class_id,
+        "student_id": item.student_id, "teacher_name": teacher.full_name if teacher else "",
+        "learning_area": outcome.learning_area if outcome else "",
+        "strand": outcome.strand if outcome else "", "sub_strand": outcome.sub_strand if outcome else "",
+        "outcome": outcome.outcome if outcome else "", "achievement_level": item.achievement_level,
+        "evidence": item.evidence, "assessed_on": item.assessed_on, "created_at": item.created_at}
+
+def teacher_can_assess_class(user, class_id, db, learning_area=None):
+    if user.role == "administrator":
+        return True
+    if user.role != "teacher":
+        return False
+    assignments = db.scalars(select(models.TeacherClassAssignment).where(
+        models.TeacherClassAssignment.class_id == class_id,
+        models.TeacherClassAssignment.teacher_id == user.id)).all()
+    if not assignments:
+        return False
+    return learning_area is None or any(not a.subject or a.subject.strip().lower() == learning_area.strip().lower() for a in assignments)
+
+@router.get("/api/admin/schools/{school_id}/competencies")
+def list_school_competencies(school_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))):
+    if not db.get(models.School, school_id):
+        raise HTTPException(404, "School not found")
+    rows = db.scalars(select(models.CompetencyOutcome).where(
+        models.CompetencyOutcome.school_id == school_id,
+        models.CompetencyOutcome.is_active == True).order_by(
+        models.CompetencyOutcome.class_level, models.CompetencyOutcome.learning_area,
+        models.CompetencyOutcome.strand, models.CompetencyOutcome.sub_strand)).all()
+    return [competency_outcome_data(x) for x in rows]
+
+@router.post("/api/admin/schools/{school_id}/competencies", status_code=201)
+def create_school_competency(school_id: int, data: CompetencyOutcomeCreate,
+    db: Session = Depends(get_db), admin: models.User = Depends(require_roles("administrator"))):
+    if not db.get(models.School, school_id):
+        raise HTTPException(404, "School not found")
+    item = models.CompetencyOutcome(school_id=school_id, class_level=data.class_level.strip(),
+        learning_area=data.learning_area.strip(), strand=data.strand.strip(),
+        sub_strand=data.sub_strand.strip(), outcome=data.outcome.strip(), created_by=admin.id)
+    db.add(item)
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(409, "This competency outcome already exists for the school and class level")
+    db.refresh(item)
+    return competency_outcome_data(item)
+
+@router.get("/api/teacher/classes/{class_id}/competencies")
+def teacher_class_competencies(class_id: int, db: Session = Depends(get_db),
+    user: models.User = Depends(require_roles("teacher", "administrator"))):
+    cls = db.get(models.SchoolClass, class_id)
+    if not cls:
+        raise HTTPException(404, "Class not found")
+    if user.role == "teacher" and not teacher_can_assess_class(user, class_id, db):
+        raise HTTPException(403, "You are not assigned to this class")
+    rows = db.scalars(select(models.CompetencyOutcome).where(
+        models.CompetencyOutcome.school_id == cls.school_id,
+        models.CompetencyOutcome.class_level == cls.level,
+        models.CompetencyOutcome.is_active == True).order_by(
+        models.CompetencyOutcome.learning_area, models.CompetencyOutcome.strand)).all()
+    return [competency_outcome_data(x) for x in rows]
+
+@router.post("/api/teacher/classes/{class_id}/competencies/{outcome_id}/assessments", status_code=201)
+def create_competency_assessment(class_id: int, outcome_id: int, data: CompetencyAssessmentCreate,
+    db: Session = Depends(get_db), user: models.User = Depends(require_roles("teacher", "administrator"))):
+    cls = db.get(models.SchoolClass, class_id)
+    outcome = db.get(models.CompetencyOutcome, outcome_id)
+    if not cls or not outcome or outcome.school_id != cls.school_id or outcome.class_level != cls.level or not outcome.is_active:
+        raise HTTPException(404, "Competency outcome not found for this class")
+    if not teacher_can_assess_class(user, class_id, db, outcome.learning_area):
+        raise HTTPException(403, "You are not assigned to teach this learning area in this class")
+    if not db.scalar(select(models.SchoolEnrollment.id).where(
+        models.SchoolEnrollment.class_id == class_id,
+        models.SchoolEnrollment.student_id == data.student_id)):
+        raise HTTPException(404, "Learner is not enrolled in this class")
+    student = db.get(models.User, data.student_id)
+    if not student or student.role != "student" or not student.is_active:
+        raise HTTPException(404, "Learner not found")
+    item = models.CompetencyAssessment(outcome_id=outcome_id, class_id=class_id,
+        student_id=data.student_id, teacher_id=user.id, achievement_level=data.achievement_level,
+        evidence=data.evidence.strip(), assessed_on=data.assessed_on or date.today())
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return competency_assessment_data(item, db)
+
+def learner_competency_portfolio(student_id, db):
+    rows = db.scalars(select(models.CompetencyAssessment).where(
+        models.CompetencyAssessment.student_id == student_id).order_by(
+        models.CompetencyAssessment.assessed_on.desc(), models.CompetencyAssessment.created_at.desc())).all()
+    return [competency_assessment_data(x, db) for x in rows]
+
+@router.get("/api/student/competencies")
+def student_competency_portfolio(db: Session = Depends(get_db),
+    student: models.User = Depends(require_roles("student"))):
+    return learner_competency_portfolio(student.id, db)
+
+@router.get("/api/parent/students/{student_id}/competencies")
+def parent_competency_portfolio(student_id: int, db: Session = Depends(get_db),
+    parent: models.User = Depends(require_roles("parent"))):
+    if not db.scalar(select(models.ParentStudentLink.id).where(
+        models.ParentStudentLink.parent_id == parent.id,
+        models.ParentStudentLink.student_id == student_id)):
+        raise HTTPException(404, "Learner not found")
+    return learner_competency_portfolio(student_id, db)
