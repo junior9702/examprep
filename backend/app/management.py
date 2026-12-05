@@ -275,7 +275,7 @@ def student_assignments(
             "score": submission.score if submission else None,
             "feedback": submission.feedback if submission else "",
             "submitted_at": submission.submitted_at if submission else None,
-            "submitted_late": bool(submission and assignment.due_at and submission.submitted_at > assignment.due_at),
+            "submitted_late": bool(submission and assignment.due_at and submission.submitted_at.replace(tzinfo=timezone.utc) > assignment.due_at.replace(tzinfo=timezone.utc)),
             "rubric": [{"title": item.title, "description": item.description, "points": item.points} for item in rubric]
         })
 
@@ -350,13 +350,22 @@ def teacher_assignments(
             )
         ) or 0
 
+        targets = db.scalars(select(models.AssignmentTarget.class_id).where(
+            models.AssignmentTarget.assignment_id == assignment.id
+        )).all()
+        rubric = db.scalars(select(models.AssignmentRubricCriterion).where(
+            models.AssignmentRubricCriterion.assignment_id == assignment.id
+        ).order_by(models.AssignmentRubricCriterion.position)).all()
         result.append({
             "id": assignment.id,
             "title": assignment.title,
             "instructions": assignment.instructions,
             "due_at": assignment.due_at,
             "created_at": assignment.created_at,
-            "submissions": count
+            "submissions": count,
+            "class_ids": targets,
+            "rubric": [{"title": item.title, "description": item.description, "points": item.points} for item in rubric],
+            "rubric_total": sum(item.points for item in rubric)
         })
 
     return result
@@ -426,6 +435,38 @@ def grade_submission(
         "score": submission.score,
         "feedback": submission.feedback
     }
+
+
+@router.get("/api/parent/students/{student_id}/assignments")
+def parent_student_assignments(
+    student_id:int, db:Session=Depends(get_db),
+    parent:models.User=Depends(require_roles("parent"))
+):
+    link=db.scalar(select(models.ParentStudentLink).where(
+        models.ParentStudentLink.parent_id==parent.id,
+        models.ParentStudentLink.student_id==student_id
+    ))
+    if not link: raise HTTPException(404,"Linked learner not found")
+    enrolled=set(db.scalars(select(models.SchoolEnrollment.class_id).where(
+        models.SchoolEnrollment.student_id==student_id
+    )).all())
+    assignments=db.scalars(select(models.Assignment).order_by(models.Assignment.created_at.desc())).all()
+    result=[]
+    for assignment in assignments:
+        targets=set(db.scalars(select(models.AssignmentTarget.class_id).where(
+            models.AssignmentTarget.assignment_id==assignment.id
+        )).all())
+        if targets and not (targets & enrolled): continue
+        submission=db.scalar(select(models.AssignmentSubmission).where(
+            models.AssignmentSubmission.assignment_id==assignment.id,
+            models.AssignmentSubmission.student_id==student_id
+        ))
+        result.append({"id":assignment.id,"title":assignment.title,"due_at":assignment.due_at,
+            "submitted":submission is not None,"submitted_at":submission.submitted_at if submission else None,
+            "submitted_late":bool(submission and assignment.due_at and submission.submitted_at.replace(tzinfo=timezone.utc)>assignment.due_at.replace(tzinfo=timezone.utc)),
+            "score":submission.score if submission else None,"feedback":submission.feedback if submission else "",
+            "teacher_name":(db.get(models.User,assignment.teacher_id).full_name if db.get(models.User,assignment.teacher_id) else "Teacher")})
+    return result
 
 
 @router.get("/api/parent/students/{student_id}/performance")
