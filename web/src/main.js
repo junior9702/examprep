@@ -346,6 +346,8 @@ function render() {
     html = studentExamResultsWorkspace();
   } else if (tab === "announcements") {
     html = announcementsWorkspace();
+  } else if (tab === "communication" && ["parent","teacher","administrator"].includes(user.role)) {
+    html = communicationWorkspace();
   } else if (tab === "timetable" && ["student","teacher","administrator","parent"].includes(user.role)) {
     html = timetableWorkspace();
   } else if (tab === "live-classroom" && ["student","teacher","administrator"].includes(user.role)) {
