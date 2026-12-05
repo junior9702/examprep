@@ -2024,3 +2024,128 @@ def parent_approved_report_cards(
     ).order_by(models.ReportCardRecord.academic_year.desc())).all()
     return [{**report_card_record_data(record), "snapshot": json.loads(record.snapshot_json or "{}")}
             for record in rows]
+
+
+
+def build_examination_analytics(class_rows, db, exam_id=None):
+    """Aggregate only published exams and administrator-approved papers."""
+    class_ids = [row.id for row in class_rows]
+    if not class_ids:
+        return {"filters":{"exam_id":exam_id},"summary":{"classes":0,"students":0,"exams":0,"papers":0,"average_percentage":None,"pass_rate":None},
+                "classes":[],"subjects":[],"teachers":[],"learners_needing_support":[]}
+    exams = db.scalars(select(models.SchoolExam).where(
+        models.SchoolExam.class_id.in_(class_ids), models.SchoolExam.status == "published",
+        *([models.SchoolExam.id == exam_id] if exam_id else [])
+    ).order_by(models.SchoolExam.start_date.desc())).all()
+    exam_ids = [item.id for item in exams]
+    papers = db.scalars(select(models.ExamPaper).where(
+        models.ExamPaper.exam_id.in_(exam_ids), models.ExamPaper.status == "approved"
+    )) .all() if exam_ids else []
+    paper_ids = [item.id for item in papers]
+    marks = db.scalars(select(models.ExamMark).where(
+        models.ExamMark.paper_id.in_(paper_ids)
+    )).all() if paper_ids else []
+    paper_map = {item.id:item for item in papers}
+    exam_map = {item.id:item for item in exams}
+    class_map = {item.id:item for item in class_rows}
+    enrolled = {}
+    for cls in class_rows:
+        ids = db.scalars(select(models.SchoolEnrollment.student_id).where(
+            models.SchoolEnrollment.class_id == cls.id
+        )).all()
+        enrolled[cls.id] = set(ids)
+    mark_by_student_exam = {}
+    class_values = {cls.id:{"score":0.0,"maximum":0.0,"students":set(),"attempts":0} for cls in class_rows}
+    subject_values, teacher_values = {}, {}
+    learner_values = {}
+    for mark in marks:
+        paper = paper_map.get(mark.paper_id)
+        exam = exam_map.get(paper.exam_id) if paper else None
+        if not paper or not exam or mark.student_id not in enrolled.get(exam.class_id,set()):
+            continue
+        key=(exam.class_id,mark.student_id,exam.id)
+        aggregate=mark_by_student_exam.setdefault(key,{"score":0.0,"maximum":0.0})
+        aggregate["score"] += mark.score
+        aggregate["maximum"] += paper.max_marks
+        bucket=class_values[exam.class_id]
+        bucket["score"] += mark.score; bucket["maximum"] += paper.max_marks
+        bucket["students"].add(mark.student_id); bucket["attempts"] += 1
+        subject=subject_values.setdefault(paper.subject,{"score":0.0,"maximum":0.0,"marks":0,"classes":set()})
+        subject["score"] += mark.score; subject["maximum"] += paper.max_marks; subject["marks"] += 1; subject["classes"].add(exam.class_id)
+        teacher=teacher_values.setdefault(paper.teacher_id,{"score":0.0,"maximum":0.0,"marks":0,"subjects":set()})
+        teacher["score"] += mark.score; teacher["maximum"] += paper.max_marks; teacher["marks"] += 1; teacher["subjects"].add(paper.subject)
+        learner=learner_values.setdefault((exam.class_id,mark.student_id),{"score":0.0,"maximum":0.0,"exams":set()})
+        learner["score"] += mark.score; learner["maximum"] += paper.max_marks; learner["exams"].add(exam.id)
+    class_results=[]
+    for cls in class_rows:
+        bucket=class_values[cls.id]
+        average=round(bucket["score"]*100/bucket["maximum"],1) if bucket["maximum"] else None
+        class_results.append({"class_id":cls.id,"class_name":cls.name,"stream":cls.stream,
+            "academic_year":cls.academic_year,"students":len(enrolled[cls.id]),"learners_assessed":len(bucket["students"]),
+            "papers_marked":bucket["attempts"],"average_percentage":average,
+            "pass_rate":round(sum(1 for (cid,_),v in learner_values.items() if cid==cls.id and v["maximum"] and v["score"]*100/v["maximum"]>=50)*100/len([1 for (cid,_),v in learner_values.items() if cid==cls.id and v["maximum"]]),1) if any(cid==cls.id and v["maximum"] for (cid,_),v in learner_values.items()) else None})
+    subjects=[{"subject":name,"marks":v["marks"],"classes":len(v["classes"]),
+        "average_percentage":round(v["score"]*100/v["maximum"],1) if v["maximum"] else None,
+        "pass_rate":round(sum(1 for (cid,_),x in learner_values.items() if x["maximum"] and x["score"]*100/x["maximum"]>=50 and any(p.subject==name and exam_map[p.exam_id].class_id==cid for p in papers))*100/max(1,sum(1 for (cid,_),x in learner_values.items() if x["maximum"] and any(p.subject==name and exam_map[p.exam_id].class_id==cid for p in papers))),1)} for name,v in sorted(subject_values.items())]
+    teachers=[]
+    for teacher_id,v in teacher_values.items():
+        person=db.get(models.User,teacher_id)
+        teachers.append({"teacher_id":teacher_id,"teacher_name":person.full_name if person else "Teacher",
+            "subjects":sorted(v["subjects"]),"marks":v["marks"],
+            "average_percentage":round(v["score"]*100/v["maximum"],1) if v["maximum"] else None})
+    support=[]
+    for (class_id,student_id),v in learner_values.items():
+        if not v["maximum"]: continue
+        pct=round(v["score"]*100/v["maximum"],1)
+        if pct < 50:
+            person=db.get(models.User,student_id); cls=class_map[class_id]
+            support.append({"student_id":student_id,"student_name":person.full_name if person else "Learner",
+                "class_id":class_id,"class_name":cls.name,"average_percentage":pct,
+                "reason":"Below the 50% academic support benchmark"})
+    total_score=sum(v["score"] for v in learner_values.values())
+    total_max=sum(v["maximum"] for v in learner_values.values())
+    return {"filters":{"exam_id":exam_id,"pass_benchmark":50},
+        "summary":{"classes":len(class_rows),"students":sum(len(x) for x in enrolled.values()),
+            "exams":len(exams),"papers":len(papers),"learners_assessed":len(learner_values),
+            "average_percentage":round(total_score*100/total_max,1) if total_max else None,
+            "pass_rate":round(sum(1 for v in learner_values.values() if v["maximum"] and v["score"]*100/v["maximum"]>=50)*100/max(1,sum(1 for v in learner_values.values() if v["maximum"])),1) if learner_values else None},
+        "examinations":[{"id":x.id,"title":x.title,"class_id":x.class_id,"start_date":x.start_date,"end_date":x.end_date} for x in exams],
+        "classes":class_results,"subjects":subjects,"teachers":sorted(teachers,key=lambda x:x["teacher_name"].lower()),
+        "learners_needing_support":sorted(support,key=lambda x:(x["average_percentage"],x["student_name"].lower()))}
+
+
+@router.get("/api/admin/schools/{school_id}/examination-analytics")
+def admin_school_examination_analytics(
+    school_id:int, exam_id:int|None=None, db:Session=Depends(get_db),
+    admin:models.User=Depends(require_roles("administrator"))
+):
+    school=db.get(models.School,school_id)
+    if not school: raise HTTPException(404,"School not found")
+    classes=db.scalars(select(models.SchoolClass).where(
+        models.SchoolClass.school_id==school_id
+    ).order_by(models.SchoolClass.name,models.SchoolClass.stream)).all()
+    if exam_id:
+        exam=db.get(models.SchoolExam,exam_id)
+        if not exam or exam.status!="published" or exam.class_id not in {x.id for x in classes}:
+            raise HTTPException(404,"Published examination not found in this school")
+    return {"school":{"id":school.id,"name":school.name,"county":school.county},
+            **build_examination_analytics(classes,db,exam_id)}
+
+
+@router.get("/api/teacher/examination-analytics")
+def teacher_examination_analytics(
+    class_id:int|None=None, exam_id:int|None=None, db:Session=Depends(get_db),
+    teacher:models.User=Depends(require_roles("teacher"))
+):
+    query=select(models.SchoolClass).join(models.TeacherClassAssignment,
+        models.TeacherClassAssignment.class_id==models.SchoolClass.id).where(
+        models.TeacherClassAssignment.teacher_id==teacher.id)
+    if class_id: query=query.where(models.SchoolClass.id==class_id)
+    classes=db.scalars(query.order_by(models.SchoolClass.name)).all()
+    if class_id and not classes: raise HTTPException(403,"You are not assigned to this class")
+    if exam_id:
+        exam=db.get(models.SchoolExam,exam_id)
+        if not exam or exam.status!="published" or exam.class_id not in {x.id for x in classes}:
+            raise HTTPException(404,"Published examination not found in your assigned classes")
+    return {"teacher":{"id":teacher.id,"name":teacher.full_name},
+            **build_examination_analytics(classes,db,exam_id)}
