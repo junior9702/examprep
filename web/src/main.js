@@ -131,9 +131,9 @@ function render() {
       (user.role !== "student" ? '<form id="material-form" class="panel upload-panel"><h3>Upload study material</h3><label>Choose a PDF or image<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required></label><button class="primary">Upload material</button></form>' : "") +
       (state.materials.map(fileCard).join("") || '<div class="empty">No study materials are available yet.</div>');
   } else if (tab === "people") {
-    html = '<div class="section-heading"><h2>Users & courses</h2><p>Assign staff roles and review published learning courses.</p></div><div class="panel"><h3>User accounts</h3>' +
+    html = '<div class="section-heading"><h2>Users & courses</h2><p>Assign staff roles and manage learning courses.</p></div><div class="panel"><h3>User accounts</h3>' +
       state.users.map((account) => '<div class="user-row"><div><b>' + esc(account.full_name) + '</b><small>' + esc(account.email) + ' · ' + esc(account.role) + '</small></div><select data-role-user="' + account.id + '"><option value="student" ' + (account.role==="student"?"selected":"") + '>Student</option><option value="teacher" ' + (account.role==="teacher"?"selected":"") + '>Teacher</option><option value="parent" ' + (account.role==="parent"?"selected":"") + '>Parent</option><option value="administrator" ' + (account.role==="administrator"?"selected":"") + '>Administrator</option></select></div>').join("") +
-      '</div><div class="panel"><h3>Courses</h3>' + state.courses.map((c) => '<div class="user-row"><div><b>' + esc(c.title) + '</b><small>' + esc(c.category) + ' · ' + esc(c.subject) + '</small></div><span class="pill">' + (c.is_published ? "Published" : "Draft") + '</span></div>').join("") + '</div>';
+      '</div><form id="course-form" class="panel create-panel"><h3>Create a course</h3><label>Category<input name="category" required placeholder="e.g. KCSE"></label><label>Subject<input name="subject" required placeholder="e.g. Mathematics"></label><label>Course title<input name="title" required></label><label>Description<textarea name="description" rows="2"></textarea></label><label>Level<input name="level" value="General"></label><button class="primary">Create course</button></form><div class="panel"><h3>Courses</h3>' + state.courses.map((c) => '<div class="user-row"><div><b>' + esc(c.title) + '</b><small>' + esc(c.category) + ' · ' + esc(c.subject) + '</small></div>' + (c.is_published ? '<span class="pill">Published</span>' : '<button class="secondary" data-publish-course="' + c.id + '">Publish</button>') + '</div>').join("") + '</div>';
   }
   shell(html);
   bindActions();
@@ -161,6 +161,18 @@ async function bindActions() {
   document.querySelectorAll("[data-download]").forEach((button) => button.addEventListener("click", async () => {
     try { const result = await request("/api/files/" + button.dataset.download + "/signed-url"); window.open(result.url, "_blank", "noopener"); }
     catch (error) { state.error = error.message; render(); }
+  }));
+  const courseForm = document.querySelector("#course-form");
+  if (courseForm) courseForm.addEventListener("submit", async (event) => {
+    event.preventDefault(); const data = new FormData(courseForm);
+    try {
+      await request("/api/admin/courses", { method:"POST", body:JSON.stringify({ category:data.get("category"), subject:data.get("subject"), title:data.get("title"), description:data.get("description") || "", level:data.get("level") || "General" }) });
+      state.message="Course created."; await refresh(); tab="people"; render();
+    } catch(error) { state.error=error.message; render(); }
+  });
+  document.querySelectorAll("[data-publish-course]").forEach((button) => button.addEventListener("click", async () => {
+    try { await request("/api/admin/courses/" + button.dataset.publishCourse + "/publish", { method:"PATCH" }); state.message="Course published."; await refresh(); tab="people"; render(); }
+    catch(error) { state.error=error.message; render(); }
   }));
   const assignmentForm = document.querySelector("#assignment-form");
   if (assignmentForm) assignmentForm.addEventListener("submit", async (event) => {
