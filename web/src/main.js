@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], termReport: null, selectedTermId: 0, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -133,8 +133,11 @@ function classReportsWorkspace() {
   const options = state.attendanceClasses.map(item => '<option value="' + item.id + '"' + (state.reportClassId === item.id ? ' selected' : '') + '>' + esc(item.school_name + ' · ' + item.name + (item.stream ? ' ' + item.stream : '')) + '</option>').join('');
   const report = state.classReport;
   if (state.reportCard) return reportCardWorkspace();
-  return '<div class="section-heading"><div><h2>Class performance</h2><p>Review quiz averages, subject strengths, attendance and learner progress.</p></div></div>' +
-    '<div class="panel"><div class="form-grid"><label>Select class<select id="report-class"><option value="">Choose a class</option>' + options + '</select></label><div class="form-actions"><button class="primary" id="load-class-report">Generate report</button></div></div></div>' +
+  const termOptions = state.classTerms.map(term => '<option value="' + term.id + '"' + (state.selectedTermId === term.id ? ' selected' : '') + '>' + esc(term.name + ' · ' + term.academic_year + ' · ' + term.start_date + ' to ' + term.end_date) + '</option>').join('');
+  const termReport = state.termReport;
+  return '<div class="section-heading"><div><h2>Class performance</h2><p>Review full-year results or focus on an individual academic term.</p></div></div>' +
+    '<div class="panel"><div class="form-grid"><label>Select class<select id="report-class"><option value="">Choose a class</option>' + options + '</select></label><div class="form-actions"><button class="primary" id="load-class-report">Generate annual report</button></div></div></div>' +
+    (report && state.classTerms.length ? '<div class="panel"><div class="form-grid"><label>Select academic term<select id="report-term"><option value="">Choose a term</option>' + termOptions + '</select></label><div class="form-actions"><button class="secondary" id="load-term-report">Generate term report</button></div></div></div>' : '') +
     (user.role === "administrator" && report ? '<div class="panel"><button class="secondary" id="load-report-card-queue">Review report cards</button></div>' + (state.adminReportCards.length ? '<div class="panel"><h3>Report-card approval queue</h3>' + state.adminReportCards.map(item => '<div class="review-row"><div><b>' + esc(item.student_name) + '</b><small>' + esc(item.academic_year) + ' · ' + esc(item.status) + (item.teacher_comment ? ' · ' + esc(item.teacher_comment) : '') + '</small></div><div class="form-actions"><button class="secondary" data-review-report-card="' + item.id + '">Review</button>' + (item.status === 'draft' ? '<button class="primary" data-approve-report-card="' + item.id + '">Approve</button>' : '<span class="pill">Approved</span>') + '</div></div>').join('') + '</div>' : '') : '') +
     (!report ? '<div class="empty">Choose a class to generate its performance report.</div>' :
       '<div class="stats-grid">' +
@@ -146,9 +149,15 @@ function classReportsWorkspace() {
       (report.subject_performance.length ? '<div class="table-wrap"><table><thead><tr><th>Subject</th><th>Attempts</th><th>Average</th></tr></thead><tbody>' + report.subject_performance.map(x => '<tr><td>' + esc(x.subject) + '</td><td>' + x.attempts + '</td><td>' + x.average_percentage + '%</td></tr>').join('') + '</tbody></table></div>' : '<p class="muted">No quiz attempts recorded yet.</p>') +
       '</div><div class="panel"><h3>Learner ranking and attendance</h3><div class="table-wrap"><table><thead><tr><th>Rank</th><th>Learner</th><th>Quiz attempts</th><th>Average</th><th>Attendance</th><th>Report card</th></tr></thead><tbody>' +
       report.learners.map(x => '<tr><td>' + (x.rank ?? '—') + '</td><td>' + esc(x.student_name) + '</td><td>' + x.quiz_attempts + '</td><td>' + (x.average_percentage == null ? '—' : x.average_percentage + '%') + '</td><td>' + (x.attendance_percentage == null ? '—' : x.attendance_percentage + '%') + '</td><td><button class="secondary" data-report-card="' + x.student_id + '" data-report-class="' + report.class.id + '">Open</button></td></tr>').join('') +
-      '</tbody></table></div><p class="tiny muted">Attendance percentage is based on recorded class sessions; late arrivals count as present. Learners without quiz attempts are unranked.</p></div>');
+      '</tbody></table></div><p class="tiny muted">Attendance percentage is based on recorded class sessions; late arrivals count as present. Learners without quiz attempts are unranked.</p></div>') +
+    (termReport ? '<div class="panel"><p class="eyebrow">TERM RESULTS · ' + esc(termReport.term.name) + '</p><h3>' + esc(termReport.term.academic_year) + ' · ' + esc(termReport.term.start_date) + ' to ' + esc(termReport.term.end_date) + '</h3><div class="stats-grid">' +
+      statCard("Term quiz average", termReport.summary.class_average_percentage == null ? "No data" : termReport.summary.class_average_percentage + "%") +
+      statCard("Term quiz attempts", termReport.summary.quiz_attempts) +
+      statCard("Term attendance", termReport.summary.attendance_percentage == null ? "No data" : termReport.summary.attendance_percentage + "%") +
+      '</div><h4>Term learner results</h4><div class="table-wrap"><table><thead><tr><th>Rank</th><th>Learner</th><th>Attempts</th><th>Average</th><th>Attendance</th></tr></thead><tbody>' +
+      termReport.learners.map(x => '<tr><td>' + (x.rank ?? '—') + '</td><td>' + esc(x.student_name) + '</td><td>' + x.quiz_attempts + '</td><td>' + (x.average_percentage == null ? '—' : x.average_percentage + '%') + '</td><td>' + (x.attendance_percentage == null ? '—' : x.attendance_percentage + '%') + '</td></tr>').join('') +
+      '</tbody></table></div></div>' : '');
 }
-
 
 function reportCardWorkspace() {
   const card = state.reportCard;
@@ -454,7 +463,22 @@ async function bindActions() {
     if (!classId) { state.error = "Choose a class first."; render(); return; }
     try {
       state.reportClassId = classId;
-      state.classReport = await request("/api/classes/" + classId + "/reports");
+      const [annual, terms] = await Promise.all([
+        request("/api/classes/" + classId + "/reports"),
+        request("/api/classes/" + classId + "/terms")
+      ]);
+      state.classReport = annual; state.classTerms = terms; state.termReport = null;
+      state.selectedTermId = terms[0]?.id || 0;
+      render();
+    } catch (error) { state.error = error.message; render(); }
+  });
+  const loadTermReport = document.querySelector("#load-term-report");
+  if (loadTermReport) loadTermReport.addEventListener("click", async () => {
+    const termId = Number(document.querySelector("#report-term").value);
+    if (!termId) { state.error = "Choose an academic term."; render(); return; }
+    try {
+      state.selectedTermId = termId;
+      state.termReport = await request("/api/classes/" + state.reportClassId + "/terms/" + termId + "/reports");
       render();
     } catch (error) { state.error = error.message; render(); }
   });
