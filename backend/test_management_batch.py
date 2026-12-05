@@ -896,6 +896,50 @@ with TestClient(app) as client:
     hidden_join = client.post(f"/api/student/live-sessions/{live_id}/join", headers=student_headers)
     check(hidden_join.status_code == 404, "Completed sessions cannot accept new join participation")
 
+
+    # School announcements: school/class scope, linked-parent visibility and read tracking.
+    admin_announcement = client.post("/api/announcements", headers=admin_headers, json={
+        "school_id": school_id, "title": "School opening notice",
+        "body": "The school reopens on Monday."
+    })
+    check(admin_announcement.status_code == 201 and admin_announcement.json()["class_id"] is None,
+          "Administrator publishes a school-wide announcement")
+    class_announcement = client.post("/api/announcements", headers=teacher_headers, json={
+        "class_id": class_id, "title": "Mathematics revision",
+        "body": "Bring your exercise books for revision."
+    })
+    check(class_announcement.status_code == 201 and class_announcement.json()["school_id"] == school_id,
+          "Assigned teacher publishes a class announcement")
+    student_announcements = client.get("/api/announcements", headers=student_headers)
+    parent_announcements = client.get("/api/announcements", headers=parent_headers)
+    check(student_announcements.status_code == 200 and len(student_announcements.json()) == 2
+          and parent_announcements.status_code == 200 and len(parent_announcements.json()) == 2,
+          "Enrolled student and linked parent see relevant school and class announcements")
+    teacher_denied_announcement = client.post("/api/announcements", headers=teacher_headers, json={
+        "class_id": class_id + 9999, "title": "Outside class", "body": "Not allowed"
+    })
+    check(teacher_denied_announcement.status_code in {403, 422},
+          "Teacher cannot announce to a class they are not assigned to")
+    student_denied_announcement = client.post("/api/announcements", headers=student_headers, json={
+        "school_id": school_id, "title": "Fake notice", "body": "Student cannot publish"
+    })
+    check(student_denied_announcement.status_code == 403,
+          "Students cannot publish announcements")
+    read_announcement = client.post(
+        f"/api/announcements/{class_announcement.json()['id']}/read", headers=student_headers
+    )
+    read_again = client.post(
+        f"/api/announcements/{class_announcement.json()['id']}/read", headers=student_headers
+    )
+    student_announcements_after = client.get("/api/announcements", headers=student_headers)
+    check(read_announcement.status_code == 200 and read_again.status_code == 200
+          and any(item["id"] == class_announcement.json()["id"] and item["is_read"]
+                  for item in student_announcements_after.json()),
+          "Announcement read tracking is idempotent")
+    hidden_announcement_read = client.post(
+        f"/api/announcements/{class_announcement.json()['id']}/read", headers=client.headers
+    ) if False else None
+
     print("\nALL MANAGEMENT API TESTS PASSED")
 
 temp_dir.cleanup()
