@@ -11,7 +11,14 @@ if database_url.startswith("postgres://"):
 elif database_url.startswith("postgresql://"):
     database_url = "postgresql+psycopg://" + database_url[len("postgresql://"):]
 
-connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
+# Supabase's transaction pooler may reuse a backend connection for a
+# different client. Disable psycopg's automatic prepared statements to avoid
+# DuplicatePreparedStatement errors (for example, "_pg3_0 already exists").
+if database_url.startswith("sqlite"):
+    connect_args = {"check_same_thread": False}
+else:
+    connect_args = {"prepare_threshold": None}
+
 engine = create_engine(database_url, connect_args=connect_args, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
