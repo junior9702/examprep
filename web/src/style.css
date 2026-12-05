@@ -105,3 +105,43 @@
 .parent-child-card .primary { margin-top: 8px; }
 .parent-report { margin-top: 22px; }
 .parent-report h4 { margin: 22px 0 8px; }
+
+
+/* Printable learner report cards */
+.report-actions { display:flex; justify-content:space-between; gap:12px; margin:12px 0 18px; }
+.report-card-print { padding:32px; color:#172b3a; }
+.report-card-header { display:flex; justify-content:space-between; gap:18px; align-items:flex-start; padding-bottom:20px; border-bottom:2px solid #164e63; }
+.report-card-header h2 { margin:4px 0; font-size:24px; color:#164e63; }
+.report-card-header p { margin:4px 0; }
+.report-card-stamp { border:2px solid #0f766e; color:#0f766e; border-radius:8px; padding:10px 14px; font-size:11px; font-weight:800; text-align:center; letter-spacing:1px; }
+.report-identity { display:grid; grid-template-columns:2fr 1fr 1fr; gap:14px; padding:20px 0; border-bottom:1px solid #dce5e9; }
+.report-identity small,.report-card-stats small { display:block; color:#637782; font-size:10px; letter-spacing:.8px; margin-bottom:5px; }
+.report-identity strong { font-size:14px; }
+.report-card-print h3 { margin:22px 0 10px; color:#164e63; font-size:15px; }
+.report-card-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:18px; }
+.report-card-stats > div { border:1px solid #dce5e9; border-radius:10px; padding:13px; }
+.report-card-stats strong { font-size:22px; color:#164e63; }
+.report-attendance { display:flex; flex-wrap:wrap; gap:12px 20px; padding:14px; background:#f4f8f9; border-radius:10px; font-size:12px; }
+.report-comment { width:100%; border:1px solid #cbd8dd; border-radius:8px; padding:12px; min-height:88px; color:#172b3a; }
+.report-signatures { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:22px; margin-top:42px; }
+.report-signatures div { border-top:1px solid #52656e; padding-top:8px; font-size:11px; color:#52656e; }
+.report-card-footnote { margin-top:24px; font-size:10px!important; color:#687b84!important; }
+@media(max-width:620px) {
+  .report-card-print { padding:18px; }
+  .report-card-header { flex-direction:column; }
+  .report-identity { grid-template-columns:1fr; }
+  .report-card-stats { grid-template-columns:1fr; }
+  .report-signatures { grid-template-columns:1fr; }
+  .report-actions { flex-direction:column; }
+}
+@media print {
+  @page { size:A4 portrait; margin:14mm; }
+  body { background:#fff!important; }
+  .sidebar,.topbar,.notice,.report-actions { display:none!important; }
+  .app-shell,.main-area,.content { display:block!important; width:100%!important; max-width:none!important; margin:0!important; padding:0!important; border:0!important; box-shadow:none!important; }
+  .report-card-print { display:block!important; margin:0!important; padding:0!important; border:0!important; box-shadow:none!important; }
+  .report-comment { border:0!important; border-bottom:1px solid #9aa!important; border-radius:0!important; resize:none; }
+  .report-card-print table { width:100%; border-collapse:collapse; }
+  .report-card-print th,.report-card-print td { border:1px solid #cbd5da; padding:7px; text-align:left; font-size:10px; }
+  .report-card-stats > div { break-inside:avoid; }
+}
