@@ -467,3 +467,169 @@ def parent_student_performance(
             for item in attempts[:10]
         ]
     }
+
+
+class SchoolCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=200)
+    code: str = Field(min_length=2, max_length=40, pattern="^[A-Za-z0-9_-]+$")
+    county: str = Field(default="", max_length=100)
+
+
+class SchoolClassCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    level: str = Field(default="", max_length=80)
+    stream: str = Field(default="", max_length=40)
+    academic_year: str = Field(min_length=4, max_length=12)
+
+
+class SchoolEnrollmentCreate(BaseModel):
+    student_id: int
+
+
+class TeacherClassAssignmentCreate(BaseModel):
+    teacher_id: int
+    subject: str = Field(default="", max_length=120)
+
+
+@router.post("/api/admin/schools", status_code=201)
+def create_school(
+    data: SchoolCreate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    code = data.code.strip().upper()
+    if db.scalar(select(models.School).where(models.School.code == code)):
+        raise HTTPException(409, "School code already exists")
+    school = models.School(
+        name=data.name.strip(), code=code, county=data.county.strip(),
+        created_by=admin.id
+    )
+    db.add(school)
+    db.commit()
+    db.refresh(school)
+    return {"id": school.id, "name": school.name, "code": school.code,
+            "county": school.county, "is_active": school.is_active}
+
+
+@router.get("/api/admin/schools")
+def list_schools(
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    schools = db.scalars(select(models.School).order_by(models.School.name)).all()
+    return [
+        {"id": school.id, "name": school.name, "code": school.code,
+         "county": school.county, "is_active": school.is_active,
+         "classes": db.scalar(select(func.count()).select_from(models.SchoolClass)
+                              .where(models.SchoolClass.school_id == school.id)) or 0}
+        for school in schools
+    ]
+
+
+@router.post("/api/admin/schools/{school_id}/classes", status_code=201)
+def create_school_class(
+    school_id: int,
+    data: SchoolClassCreate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    school = db.get(models.School, school_id)
+    if not school or not school.is_active:
+        raise HTTPException(404, "Active school not found")
+    name, stream, year = data.name.strip(), data.stream.strip(), data.academic_year.strip()
+    existing = db.scalar(select(models.SchoolClass).where(
+        models.SchoolClass.school_id == school_id,
+        models.SchoolClass.name == name,
+        models.SchoolClass.stream == stream,
+        models.SchoolClass.academic_year == year
+    ))
+    if existing:
+        raise HTTPException(409, "This class and stream already exists for the academic year")
+    item = models.SchoolClass(
+        school_id=school_id, name=name, level=data.level.strip(),
+        stream=stream, academic_year=year
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return {"id": item.id, "school_id": item.school_id, "name": item.name,
+            "level": item.level, "stream": item.stream, "academic_year": item.academic_year}
+
+
+@router.get("/api/admin/schools/{school_id}/classes")
+def list_school_classes(
+    school_id: int,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    school = db.get(models.School, school_id)
+    if not school:
+        raise HTTPException(404, "School not found")
+    classes = db.scalars(select(models.SchoolClass).where(
+        models.SchoolClass.school_id == school_id
+    ).order_by(models.SchoolClass.name, models.SchoolClass.stream)).all()
+    return [
+        {"id": item.id, "name": item.name, "level": item.level,
+         "stream": item.stream, "academic_year": item.academic_year,
+         "students": db.scalar(select(func.count()).select_from(models.SchoolEnrollment)
+                               .where(models.SchoolEnrollment.class_id == item.id)) or 0,
+         "teachers": db.scalar(select(func.count()).select_from(models.TeacherClassAssignment)
+                               .where(models.TeacherClassAssignment.class_id == item.id)) or 0}
+        for item in classes
+    ]
+
+
+@router.post("/api/admin/classes/{class_id}/students", status_code=201)
+def enroll_student(
+    class_id: int,
+    data: SchoolEnrollmentCreate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    school_class = db.get(models.SchoolClass, class_id)
+    if not school_class:
+        raise HTTPException(404, "Class not found")
+    student = db.get(models.User, data.student_id)
+    if not student or student.role != "student" or not student.is_active:
+        raise HTTPException(404, "Active student not found")
+    existing = db.scalar(select(models.SchoolEnrollment).where(
+        models.SchoolEnrollment.class_id == class_id,
+        models.SchoolEnrollment.student_id == data.student_id
+    ))
+    if existing:
+        raise HTTPException(409, "Student is already enrolled in this class")
+    enrollment = models.SchoolEnrollment(class_id=class_id, student_id=student.id)
+    db.add(enrollment)
+    db.commit()
+    db.refresh(enrollment)
+    return {"id": enrollment.id, "class_id": class_id, "student_id": student.id}
+
+
+@router.post("/api/admin/classes/{class_id}/teachers", status_code=201)
+def assign_teacher(
+    class_id: int,
+    data: TeacherClassAssignmentCreate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    if not db.get(models.SchoolClass, class_id):
+        raise HTTPException(404, "Class not found")
+    teacher = db.get(models.User, data.teacher_id)
+    if not teacher or teacher.role != "teacher" or not teacher.is_active:
+        raise HTTPException(404, "Active teacher not found")
+    subject = data.subject.strip()
+    existing = db.scalar(select(models.TeacherClassAssignment).where(
+        models.TeacherClassAssignment.class_id == class_id,
+        models.TeacherClassAssignment.teacher_id == teacher.id,
+        models.TeacherClassAssignment.subject == subject
+    ))
+    if existing:
+        raise HTTPException(409, "Teacher is already assigned to this class and subject")
+    assignment = models.TeacherClassAssignment(
+        class_id=class_id, teacher_id=teacher.id, subject=subject
+    )
+    db.add(assignment)
+    db.commit()
+    db.refresh(assignment)
+    return {"id": assignment.id, "class_id": class_id,
+            "teacher_id": teacher.id, "subject": subject}
