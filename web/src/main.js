@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], attendanceDate: new Date().toISOString().slice(0,10), quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -77,6 +77,9 @@ async function refresh() {
         request("/api/teacher/dashboard"), request("/api/teacher/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/teacher/classes")
       ]);
       Object.assign(state, { stats, assignments, materials, practiceCourses: courses, attendanceClasses });
+    } else if (role === "parent") {
+      const parentStudents = await request("/api/parent/students");
+      Object.assign(state, { parentStudents });
     } else if (role === "administrator") {
       const [stats, users, courses, assignments, materials, schools, attendanceClasses] = await Promise.all([
         request("/api/admin/overview"), request("/api/admin/users"), request("/api/admin/courses"),
@@ -93,6 +96,7 @@ async function refresh() {
 function shell(content) {
   const nav = [["dashboard","Overview"]];
   if (user.role === "student") nav.push(["learning","Learning centre"],["practice","Practice exams"]);
+  if (user.role === "parent") nav.push(["parent","My children"]);
   if (user.role === "teacher") nav.push(["teaching","Teaching workspace"],["attendance","Attendance"]);
   nav.push(["assignments","Assignments"],["materials","Study materials"]);
   if (user.role === "administrator") nav.push(["people","Users & courses"],["schools","School management"],["attendance","Attendance"]);
@@ -104,7 +108,7 @@ function shell(content) {
   document.querySelector("#logout").addEventListener("click", () => { token=""; user=null; localStorage.removeItem("examprep_token"); localStorage.removeItem("examprep_user"); authView(); });
 }
 
-function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register" })[tab] || "Dashboard"; }
+function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", parent:"Parent portal" })[tab] || "Dashboard"; }
 function statCard(label, value) { return '<article class="stat-card"><span>' + esc(label) + '</span><strong>' + esc(value ?? 0) + '</strong></article>'; }
 function fileCard(file) {
   return '<article class="file-card"><div class="file-icon">FILE</div><div class="file-info"><b>' + esc(file.original_name) + '</b><small>' + Math.max(1, Math.round((file.size_bytes || 0)/1024)) + ' KB</small></div><button class="secondary" data-download="' + file.id + '">Download</button></article>';
@@ -120,7 +124,8 @@ function render() {
   if (!token || !user) return authView();
   let html = "";
   if (tab === "dashboard") {
-    if (user.role === "student") html = '<div class="welcome"><div><p class="eyebrow">STUDENT SPACE</p><h2>Keep moving forward, ' + esc(user.full_name.split(" ")[0]) + '.</h2><p>Pick up where you left off and stay on top of your assignments.</p></div><div class="welcome-symbol">✦</div></div><div class="stats-grid">' +
+    if (user.role === "parent") { tab = "parent"; html = parentWorkspace(); }
+    else if (user.role === "student") html = '<div class="welcome"><div><p class="eyebrow">STUDENT SPACE</p><h2>Keep moving forward, ' + esc(user.full_name.split(" ")[0]) + '.</h2><p>Pick up where you left off and stay on top of your assignments.</p></div><div class="welcome-symbol">✦</div></div><div class="stats-grid">' +
       statCard("Lessons completed", state.stats.completed_lessons) + statCard("Quiz attempts", state.stats.quiz_attempts) + statCard("Average score", (state.stats.average_percentage || 0) + "%") + '</div><div class="section-heading"><h2>Recent assignments</h2><button class="link-button" data-tab="assignments">View all</button></div>' + (state.assignments.slice(0,3).map(assignmentCard).join("") || '<div class="empty">No assignments have been published yet.</div>');
     else html = '<div class="welcome"><div><p class="eyebrow">' + esc(roleName(user.role)) + " SPACE</p><h2>Welcome, " + esc(user.full_name) + '.</h2><p>Manage learning resources and keep assignments moving.</p></div><div class="welcome-symbol">✦</div></div><div class="stats-grid">' +
       statCard(user.role === "administrator" ? "Users" : "Assignments", user.role === "administrator" ? state.stats.users : state.stats.assignments) +
@@ -135,6 +140,8 @@ function render() {
     html = practiceCentre();
   } else if (tab === "attendance" && ["teacher","administrator"].includes(user.role)) {
     html = attendanceWorkspace();
+  } else if (tab === "parent" && user.role === "parent") {
+    html = parentWorkspace();
   } else if (tab === "assignments") {
     html = user.role === "student" ? '<div class="section-heading"><h2>Your assignments</h2><p>Submit your written response and attach supporting files.</p></div>' + (state.assignments.map(assignmentCard).join("") || '<div class="empty">No assignments are available yet.</div>') : '<div class="section-heading"><h2>Assignment workspace</h2><p>Create assignments and review student work.</p></div>' + assignmentManager();
   } else if (tab === "materials") {
@@ -163,6 +170,25 @@ function render() {
   bindActions();
   const closeReview = document.querySelector("#close-content-review");
   if (closeReview) closeReview.addEventListener("click", () => { state.contentReview = null; render(); });
+}
+
+function parentWorkspace() {
+  const children = state.parentStudents || [];
+  let html = '<div class="welcome"><div><p class="eyebrow">PARENT PORTAL</p><h2>Stay connected to your child’s learning.</h2><p>Review learning progress, quiz performance and daily school attendance.</p></div><div class="welcome-symbol">⌂</div></div>';
+  if (!children.length) return html + '<div class="empty"><h3>No linked learners yet</h3><p>Ask your school administrator to securely link your parent account to your child’s student account.</p></div>';
+  html += '<div class="section-heading"><h2>Linked learners</h2><p>Only students linked to your account are shown here.</p></div>';
+  html += '<div class="parent-child-grid">' + children.map(child => '<article class="panel parent-child-card"><div class="avatar">' + esc((child.full_name || 'S').slice(0,1).toUpperCase()) + '</div><h3>' + esc(child.full_name) + '</h3><p class="muted">' + esc(child.email) + '</p><button class="primary" data-parent-student="' + child.id + '">View learning report</button></article>').join('') + '</div>';
+  if (state.parentStudentId && state.parentPerformance) {
+    const child = children.find(item => item.id === Number(state.parentStudentId));
+    const report = state.parentPerformance;
+    html += '<div class="panel parent-report"><div class="panel-head"><div><p class="eyebrow">LEARNER REPORT</p><h3>' + esc(child?.full_name || 'Student') + '</h3></div></div><div class="stats-grid">' +
+      statCard('Lessons completed', report.completed_lessons) + statCard('Quiz attempts', report.quiz_attempts) + statCard('Average score', report.average_percentage + '%') + '</div><h4>Recent quiz attempts</h4>' +
+      (report.recent_attempts.length ? report.recent_attempts.map(item => '<div class="review-row"><div><b>' + esc(item.percentage) + '% score</b><small>' + esc(item.score) + ' / ' + esc(item.total) + ' questions · ' + esc(item.completed_at ? new Date(item.completed_at).toLocaleString() : '') + '</small></div></div>').join('') : '<p class="muted">No quiz attempts yet.</p>') +
+      '<h4>Attendance history</h4>' +
+      (state.parentAttendance.length ? state.parentAttendance.map(item => '<div class="review-row"><div><b>' + esc(item.attendance_date) + ' · ' + esc(item.status) + '</b><small>' + esc(item.school_name) + ' · ' + esc(item.class_name) + (item.stream ? ' ' + esc(item.stream) : '') + (item.note ? ' · ' + esc(item.note) : '') + '</small></div></div>').join('') : '<p class="muted">No attendance records have been recorded yet.</p>') +
+      '</div>';
+  }
+  return html;
 }
 
 function attendanceWorkspace() {
@@ -334,6 +360,17 @@ async function bindActions() {
     } catch (error) { state.error = error.message; render(); }
   }));
 
+  document.querySelectorAll("[data-parent-student]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      state.parentStudentId = Number(button.dataset.parentStudent);
+      const [performance, attendance] = await Promise.all([
+        request("/api/parent/students/" + state.parentStudentId + "/performance"),
+        request("/api/parent/students/" + state.parentStudentId + "/attendance")
+      ]);
+      state.parentPerformance = performance; state.parentAttendance = attendance;
+      tab = "parent"; render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
   const loadAttendance = document.querySelector("#load-attendance");
   if (loadAttendance) loadAttendance.addEventListener("click", async () => {
     const classId = Number(document.querySelector("#attendance-class").value);
