@@ -1175,11 +1175,16 @@ with TestClient(app) as client:
     note_response = client.post(f"/api/wellbeing/cases/{wellbeing_case_id}/notes", headers=teacher_headers,
         json={"note": "Met with the learner privately and agreed a follow-up check-in."})
     check(note_response.status_code == 201, "Assigned teacher can add a restricted follow-up note")
+    referral_response = client.post(f"/api/wellbeing/cases/{wellbeing_case_id}/referrals", headers=teacher_headers,
+        json={"referral_type":"school_counsellor","destination":"School counselling office",
+              "reason":"Learner requested a confidential counselling appointment."})
+    check(referral_response.status_code == 201 and referral_response.json()["status"] == "referred",
+          "Assigned teacher can record a referral and update case status")
     student_detail = client.get(f"/api/wellbeing/cases/{wellbeing_case_id}", headers=student_headers)
     check(student_detail.status_code == 200 and "internal_notes" not in student_detail.json(),
           "Reporter cannot view restricted internal case notes")
     teacher_detail = client.get(f"/api/wellbeing/cases/{wellbeing_case_id}", headers=teacher_headers)
-    check(teacher_detail.status_code == 200 and len(teacher_detail.json()["internal_notes"]) == 1,
+    check(teacher_detail.status_code == 200 and len(teacher_detail.json()["internal_notes"]) == 1 and len(teacher_detail.json()["referrals"]) == 1,
           "Assigned teacher can view internal follow-up notes")
     parent_report = client.post("/api/wellbeing/reports", headers=parent_headers, json={
         "student_id": communication_student_id, "class_id": communication_class_id,
