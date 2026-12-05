@@ -297,12 +297,12 @@ with TestClient(app) as client:
     )
 
     link = client.post(
-        f"/api/admin/parents/{parent_record['id']}/students/{student_record['id']}",
+        f"/api/admin/parents/{parent_record['id']}/students/{student_record.id}",
         headers=admin_headers
     )
     check(link.status_code == 200, "Administrator links parent and student")
     parent_assignments = client.get(
-        f"/api/parent/students/{student_record['id']}/assignments",
+        f"/api/parent/students/{student_record.id}/assignments",
         headers=parent_headers
     )
     check(
@@ -324,7 +324,7 @@ with TestClient(app) as client:
     )
 
     performance = client.get(
-        f"/api/parent/students/{student_record['id']}/performance",
+        f"/api/parent/students/{student_record.id}/performance",
         headers=parent_headers
     )
     check(
@@ -483,13 +483,13 @@ with TestClient(app) as client:
     )
     check(invalid_paper.status_code == 422, "Paper dates outside the exam window are rejected")
     mark = client.post(
-        f"/api/exam-papers/{paper_id}/marks/{student_record['id']}",
+        f"/api/exam-papers/{paper_id}/marks/{student_record.id}",
         headers=teacher_headers, json={"score":84,"teacher_comment":"Good work"}
     )
     check(mark.status_code == 200 and mark.json()["score"] == 84,
           "Assigned teacher enters a learner's exam mark")
     excessive_mark = client.post(
-        f"/api/exam-papers/{paper_id}/marks/{student_record['id']}",
+        f"/api/exam-papers/{paper_id}/marks/{student_record.id}",
         headers=teacher_headers, json={"score":101}
     )
     check(excessive_mark.status_code == 422, "Marks above the paper maximum are rejected")
@@ -502,7 +502,7 @@ with TestClient(app) as client:
     check(approve_paper.status_code == 200 and approve_paper.json()["status"] == "approved",
           "Administrator moderates and approves submitted exam marks")
     hidden_student_exams = client.get("/api/student/exams", headers=student_headers)
-    hidden_parent_exams = client.get(f"/api/parent/students/{student_record['id']}/exams", headers=parent_headers)
+    hidden_parent_exams = client.get(f"/api/parent/students/{student_record.id}/exams", headers=parent_headers)
     hidden_student_result = client.get(f"/api/student/exams/{exam_id}/result", headers=student_headers)
     check(hidden_student_exams.status_code == 200 and hidden_student_exams.json() == []
           and hidden_parent_exams.status_code == 200 and hidden_parent_exams.json() == []
@@ -520,8 +520,8 @@ with TestClient(app) as client:
           "Exam results calculate learner totals and class ranking")
     student_exams = client.get("/api/student/exams", headers=student_headers)
     student_result = client.get(f"/api/student/exams/{exam_id}/result", headers=student_headers)
-    parent_exams = client.get(f"/api/parent/students/{student_record['id']}/exams", headers=parent_headers)
-    parent_result = client.get(f"/api/parent/students/{student_record['id']}/exams/{exam_id}/result", headers=parent_headers)
+    parent_exams = client.get(f"/api/parent/students/{student_record.id}/exams", headers=parent_headers)
+    parent_result = client.get(f"/api/parent/students/{student_record.id}/exams/{exam_id}/result", headers=parent_headers)
     check(student_exams.status_code == 200 and student_exams.json()[0]["id"] == exam_id
           and student_result.status_code == 200 and student_result.json()["percentage"] == 84
           and student_result.json()["class_position"] == 1,
@@ -578,7 +578,7 @@ with TestClient(app) as client:
           "Students cannot access staff examination analytics")
 
     locked_mark = client.post(
-        f"/api/exam-papers/{paper_id}/marks/{student_record['id']}",
+        f"/api/exam-papers/{paper_id}/marks/{student_record.id}",
         headers=teacher_headers,json={"score":90}
     )
     check(locked_mark.status_code == 409, "Approved exam marks cannot be silently changed")
@@ -663,7 +663,7 @@ with TestClient(app) as client:
     )
 
     parent_attendance = client.get(
-        f"/api/parent/students/{student_record['id']}/attendance",
+        f"/api/parent/students/{student_record.id}/attendance",
         headers=parent_headers
     )
     check(
@@ -691,7 +691,7 @@ with TestClient(app) as client:
         "Assigned teacher receives accurate class quiz and attendance performance report"
     )
     card = client.get(
-        f"/api/classes/{class_id}/students/{student_record['id']}/report-card",
+        f"/api/classes/{class_id}/students/{student_record.id}/report-card",
         headers=teacher_headers
     )
     check(
@@ -704,7 +704,7 @@ with TestClient(app) as client:
         "Assigned teacher can generate learner report card with quiz and attendance summaries"
     )
     saved_card = client.post(
-        f"/api/classes/{class_id}/students/{student_record['id']}/report-card/draft",
+        f"/api/classes/{class_id}/students/{student_record.id}/report-card/draft",
         headers=teacher_headers,
         json={"teacher_comment": "Consistent effort; keep practising algebra."}
     )
@@ -725,13 +725,13 @@ with TestClient(app) as client:
         "Administrator can review saved report-card drafts"
     )
     parent_cards_before = client.get(
-        f"/api/parent/students/{student_record['id']}/report-cards",
+        f"/api/parent/students/{student_record.id}/report-cards",
         headers=parent_headers
     )
     check(parent_cards_before.status_code == 200 and parent_cards_before.json() == [],
           "Parent cannot see report cards before administrator approval")
     parent_card_before = client.get(
-        f"/api/classes/{class_id}/students/{student_record['id']}/report-card",
+        f"/api/classes/{class_id}/students/{student_record.id}/report-card",
         headers=parent_headers
     )
     check(parent_card_before.status_code == 404, "Parent cannot open an unapproved report card")
@@ -746,7 +746,7 @@ with TestClient(app) as client:
         "Administrator approves report card with audit details"
     )
     parent_cards_after = client.get(
-        f"/api/parent/students/{student_record['id']}/report-cards",
+        f"/api/parent/students/{student_record.id}/report-cards",
         headers=parent_headers
     )
     check(
@@ -756,7 +756,7 @@ with TestClient(app) as client:
         "Linked parent sees the approved report card and saved teacher comment"
     )
     parent_card = client.get(
-        f"/api/classes/{class_id}/students/{student_record['id']}/report-card",
+        f"/api/classes/{class_id}/students/{student_record.id}/report-card",
         headers=parent_headers
     )
     check(
@@ -765,7 +765,7 @@ with TestClient(app) as client:
         "Linked parent can view the approved printable report card"
     )
     locked_card = client.post(
-        f"/api/classes/{class_id}/students/{student_record['id']}/report-card/draft",
+        f"/api/classes/{class_id}/students/{student_record.id}/report-card/draft",
         headers=teacher_headers,
         json={"teacher_comment": "Attempted edit after approval"}
     )
@@ -791,7 +791,7 @@ with TestClient(app) as client:
     client.patch(f"/api/admin/terms/{term_id}/status", headers=admin_headers,
                  json={"status":"closed"})
     term_draft = client.post(
-        f"/api/classes/{class_id}/terms/{term_id}/students/{student_record['id']}/report-card/draft",
+        f"/api/classes/{class_id}/terms/{term_id}/students/{student_record.id}/report-card/draft",
         headers=teacher_headers,
         json={"teacher_comment":"Strong progress this term."}
     )
@@ -808,7 +808,7 @@ with TestClient(app) as client:
           and term_queue.json()[0]["status"] == "draft",
           "Administrator reviews term report-card drafts")
     parent_term_cards_before = client.get(
-        f"/api/parent/students/{student_record['id']}/term-report-cards",
+        f"/api/parent/students/{student_record.id}/term-report-cards",
         headers=parent_headers
     )
     check(parent_term_cards_before.status_code == 200 and parent_term_cards_before.json() == [],
@@ -820,14 +820,14 @@ with TestClient(app) as client:
     check(term_approval.status_code == 200 and term_approval.json()["status"] == "approved",
           "Administrator approves a term report card")
     parent_term_cards_after = client.get(
-        f"/api/parent/students/{student_record['id']}/term-report-cards",
+        f"/api/parent/students/{student_record.id}/term-report-cards",
         headers=parent_headers
     )
     check(parent_term_cards_after.status_code == 200 and len(parent_term_cards_after.json()) == 1
           and parent_term_cards_after.json()[0]["term_name"] == "Term 1",
           "Linked parent sees the approved term report card")
     parent_term_card = client.get(
-        f"/api/parent/students/{student_record['id']}/term-report-cards/{term_draft.json()['id']}",
+        f"/api/parent/students/{student_record.id}/term-report-cards/{term_draft.json()['id']}",
         headers=parent_headers
     )
     check(parent_term_card.status_code == 200
@@ -835,7 +835,7 @@ with TestClient(app) as client:
           and parent_term_card.json()["teacher_comment"] == "Strong progress this term.",
           "Parent can open the approved term card for their linked learner")
     locked_term_card = client.post(
-        f"/api/classes/{class_id}/terms/{term_id}/students/{student_record['id']}/report-card/draft",
+        f"/api/classes/{class_id}/terms/{term_id}/students/{student_record.id}/report-card/draft",
         headers=teacher_headers, json={"teacher_comment":"Edited after approval"}
     )
     check(locked_term_card.status_code == 409,
@@ -877,7 +877,7 @@ with TestClient(app) as client:
     denied_live = client.post("/api/teacher/live-sessions", headers=student_headers, json=live_payload)
     check(denied_live.status_code == 403, "Students cannot schedule live classroom sessions")
     student_live = client.get("/api/student/live-sessions", headers=student_headers)
-    parent_live = client.get(f"/api/parent/students/{student_record['id']}/live-sessions", headers=parent_headers)
+    parent_live = client.get(f"/api/parent/students/{student_record.id}/live-sessions", headers=parent_headers)
     check(student_live.status_code == 200 and student_live.json()[0]["id"] == live_id
           and parent_live.status_code == 200 and parent_live.json()[0]["id"] == live_id,
           "Enrolled learner and linked parent can see the scheduled session")
@@ -1258,7 +1258,7 @@ with TestClient(app) as client:
         json={"status": "completed"})
     check(study_complete.status_code == 200 and study_complete.json()["status"] == "completed",
           "Student can mark a revision task complete")
-    parent_plan = client.get(f"/api/parent/students/{student_record['id']}/study-plan", headers=parent_headers)
+    parent_plan = client.get(f"/api/parent/students/{student_record.id}/study-plan", headers=parent_headers)
     check(parent_plan.status_code == 200 and any(x["id"] == study_task_id for x in parent_plan.json()["tasks"]),
           "Linked parent can view learner revision progress")
     other_student_edit = client.patch(f"/api/student/study-plan/tasks/{study_task_id}",
