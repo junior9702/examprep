@@ -1108,3 +1108,45 @@ with TestClient(app) as client:
 
 temp_dir.cleanup()
 
+
+
+    # Parent–teacher communication: enforce linked learner and assigned class.
+    with SessionLocal() as db:
+        student_record = db.query(models.User).filter_by(email="student@example.com").first()
+        parent_record = db.query(models.User).filter_by(email="parent@example.com").first()
+        teacher_record = db.query(models.User).filter_by(email="teacher@example.com").first()
+        school = models.School(name="Communication Test School", code="COMMS-TEST", county="Migori", created_by=admin.id)
+        db.add(school)
+        db.flush()
+        school_class = models.SchoolClass(school_id=school.id, name="Grade 8", stream="A", academic_year="2026")
+        db.add(school_class)
+        db.flush()
+        db.add(models.SchoolEnrollment(class_id=school_class.id, student_id=student_record.id))
+        db.add(models.TeacherClassAssignment(class_id=school_class.id, teacher_id=teacher_record.id, subject="Mathematics"))
+        db.add(models.ParentStudentLink(parent_id=parent_record.id, student_id=student_record.id))
+        db.commit()
+        communication_class_id = school_class.id
+        communication_student_id = student_record.id
+        communication_teacher_id = teacher_record.id
+
+    options = client.get("/api/parent/communication-options", headers=parent_headers)
+    check(options.status_code == 200 and len(options.json()) == 1, "Parent sees only linked learner's assigned teachers")
+    thread_response = client.post("/api/communication/threads", headers=parent_headers, json={
+        "class_id": communication_class_id, "student_id": communication_student_id,
+        "teacher_id": communication_teacher_id, "subject": "Learning progress",
+        "message": "Please share an update on my child's progress."
+    })
+    check(thread_response.status_code == 200, "Linked parent can start a teacher conversation")
+    communication_thread_id = thread_response.json()["id"]
+    teacher_threads = client.get("/api/communication/threads", headers=teacher_headers)
+    check(teacher_threads.status_code == 200 and any(x["id"] == communication_thread_id for x in teacher_threads.json()),
+          "Assigned teacher can see the parent conversation")
+    teacher_reply = client.post(f"/api/communication/threads/{communication_thread_id}/messages",
+        headers=teacher_headers, json={"body": "I will share the progress update."})
+    check(teacher_reply.status_code == 200, "Assigned teacher can reply")
+    parent_messages = client.get(f"/api/communication/threads/{communication_thread_id}/messages", headers=parent_headers)
+    check(parent_messages.status_code == 200 and len(parent_messages.json()) == 2 and parent_messages.json()[1]["read_at"] is not None,
+          "Parent can read teacher reply and receipt is recorded")
+    student_messages = client.get(f"/api/communication/threads/{communication_thread_id}/messages", headers=student_headers)
+    check(student_messages.status_code == 403 or student_messages.status_code == 404,
+          "Unrelated student cannot access private conversation")
