@@ -2137,7 +2137,7 @@ def teacher_examination_analytics(
     class_id:int|None=None, exam_id:int|None=None, db:Session=Depends(get_db),
     teacher:models.User=Depends(require_roles("teacher"))
 ):
-    query=select(models.SchoolClass).join(models.TeacherClassAssignment,
+    query=select(models.SchoolClass).distinct().join(models.TeacherClassAssignment,
         models.TeacherClassAssignment.class_id==models.SchoolClass.id).where(
         models.TeacherClassAssignment.teacher_id==teacher.id)
     if class_id: query=query.where(models.SchoolClass.id==class_id)
