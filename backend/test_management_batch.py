@@ -495,6 +495,51 @@ with TestClient(app) as client:
     denied_parent_result = client.get(f"/api/parent/students/{teacher_id}/exams/{exam_id}/result", headers=parent_headers)
     check(denied_parent_result.status_code == 404, "Parent cannot access examination results for an unlinked learner")
 
+    school_analytics = client.get(
+        f"/api/admin/schools/{school_id}/examination-analytics", headers=admin_headers
+    )
+    check(
+        school_analytics.status_code == 200
+        and school_analytics.json()["summary"]["average_percentage"] == 84.0
+        and school_analytics.json()["classes"][0]["pass_rate"] == 100.0
+        and school_analytics.json()["subjects"][0]["average_percentage"] == 84.0
+        and school_analytics.json()["teachers"][0]["teacher_name"] == "Test Teacher",
+        "Administrator receives school, class, subject and teacher analytics from published approved marks"
+    )
+    teacher_analytics = client.get(
+        f"/api/teacher/examination-analytics?class_id={class_id}", headers=teacher_headers
+    )
+    check(
+        teacher_analytics.status_code == 200
+        and teacher_analytics.json()["summary"]["average_percentage"] == 84.0,
+        "Teacher analytics are limited to assigned class performance"
+    )
+    other_school = client.post(
+        "/api/admin/schools", headers=admin_headers,
+        json={"name":"Other Analytics School","code":"OTHER-ANALYTICS","county":"Nairobi"}
+    )
+    other_school_id = other_school.json()["id"]
+    other_class = client.post(
+        f"/api/admin/schools/{other_school_id}/classes", headers=admin_headers,
+        json={"name":"Form 2","level":"Junior Secondary","stream":"North","academic_year":"2026"}
+    )
+    other_class_id = other_class.json()["id"]
+    cross_school_exam = client.get(
+        f"/api/admin/schools/{other_school_id}/examination-analytics?exam_id={exam_id}",
+        headers=admin_headers
+    )
+    teacher_other_class = client.get(
+        f"/api/teacher/examination-analytics?class_id={other_class_id}",
+        headers=teacher_headers
+    )
+    check(cross_school_exam.status_code == 404 and teacher_other_class.status_code == 403,
+          "Analytics reject cross-school examination filters and unassigned teacher classes")
+    denied_analytics = client.get(
+        f"/api/admin/schools/{school_id}/examination-analytics", headers=student_headers
+    )
+    check(denied_analytics.status_code == 403,
+          "Students cannot access staff examination analytics")
+
     locked_mark = client.post(
         f"/api/exam-papers/{paper_id}/marks/{student_record['id']}",
         headers=teacher_headers,json={"score":90}
