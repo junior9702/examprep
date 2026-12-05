@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], teacherLiveSessions: [], studentLiveSessions: [], parentLiveSessions: [], announcements: [], quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], teacherLiveSessions: [], studentLiveSessions: [], parentLiveSessions: [], timetable: [], announcements: [], quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -99,17 +99,18 @@ async function refresh() {
       state.error = "This dashboard is not available for the current account role.";
     }
     state.announcements = await request("/api/announcements");
+    state.timetable = await request("/api/timetable");
   } catch (error) { state.error = error.message; }
   render();
 }
 
 function shell(content) {
   const nav = [["dashboard","Overview"],["announcements","Announcements"]];
-  if (user.role === "student") nav.push(["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"],["live-classroom","Live classroom"]);
-  if (user.role === "parent") nav.push(["parent","My children"]);
-  if (user.role === "teacher") nav.push(["teaching","Teaching workspace"],["live-classroom","Live classroom"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
+  if (user.role === "student") nav.push(["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"],["live-classroom","Live classroom"],["timetable","Timetable"]);
+  if (user.role === "parent") nav.push(["parent","My children"],["timetable","Timetable"]);
+  if (user.role === "teacher") nav.push(["teaching","Teaching workspace"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
   nav.push(["assignments","Assignments"],["materials","Study materials"]);
-  if (user.role === "administrator") nav.push(["people","Users & courses"],["schools","School management"],["live-classroom","Live classroom"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
+  if (user.role === "administrator") nav.push(["people","Users & courses"],["schools","School management"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
   root.innerHTML = '<div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark small">EP</span><span>ExamPrep <b>Kenya</b></span></div><div class="side-caption">WORKSPACE</div><nav>' +
     nav.map(([id,label]) => '<button class="nav-item ' + (tab === id ? "active" : "") + '" data-tab="' + id + '">' + label + '</button>').join("") +
     '</nav><div class="sidebar-bottom"><div class="user-mini"><div class="avatar">' + esc((user.full_name || "U").slice(0,1).toUpperCase()) + '</div><div><b>' + esc(user.full_name) + '</b><small>' + esc(roleName(user.role)) + '</small></div></div><button class="nav-item" id="logout">Sign out</button></div></aside>' +
@@ -118,7 +119,7 @@ function shell(content) {
   document.querySelector("#logout").addEventListener("click", () => { token=""; user=null; localStorage.removeItem("examprep_token"); localStorage.removeItem("examprep_user"); authView(); });
 }
 
-function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", exams:"Examination management", reports:"Class performance reports", analytics:"Examination analytics", parent:"Parent portal", announcements:"Announcements", "live-classroom":"Live classroom" })[tab] || "Dashboard"; }
+function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", exams:"Examination management", reports:"Class performance reports", analytics:"Examination analytics", parent:"Parent portal", announcements:"Announcements", "live-classroom":"Live classroom", timetable:"Class timetable" })[tab] || "Dashboard"; }
 function statCard(label, value) { return '<article class="stat-card"><span>' + esc(label) + '</span><strong>' + esc(value ?? 0) + '</strong></article>'; }
 function fileCard(file) {
   return '<article class="file-card"><div class="file-icon">FILE</div><div class="file-info"><b>' + esc(file.original_name) + '</b><small>' + Math.max(1, Math.round((file.size_bytes || 0)/1024)) + ' KB</small></div><button class="secondary" data-download="' + file.id + '">Download</button></article>';
@@ -226,6 +227,24 @@ function announcementsWorkspace() {
   return html;
 }
 
+function timetableWorkspace() {
+  const rows = state.timetable || [];
+  const days = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+  let html = '<div class="section-heading"><div><h2>Class timetable</h2><p>Published weekly lessons, teachers and room allocations for your permitted classes.</p></div>' +
+    (user.role === "administrator" ? '<span class="pill">Administrator planning</span>' : '') + '</div>';
+  if (user.role === "administrator") {
+    const classes = (state.attendanceClasses || []).map(item => '<option value="' + item.id + '">' + esc(item.school_name + ' · ' + item.name + (item.stream ? ' ' + item.stream : '') + ' · ' + item.academic_year) + '</option>').join('');
+    const teachers = (state.users || []).filter(item => item.role === "teacher" && item.is_active).map(item => '<option value="' + item.id + '">' + esc(item.full_name) + '</option>').join('');
+    const terms = Object.entries(state.academicTerms || {}).flatMap(([schoolId, items]) => items.map(term => '<option value="' + term.id + '">' + esc(term.name + ' · ' + term.academic_year) + '</option>')).join('');
+    html += '<form id="timetable-form" class="panel create-panel"><h3>Add a lesson slot</h3><div class="form-grid"><label>Class<select name="class_id" required><option value="">Choose class</option>' + classes + '</select></label><label>Academic term<select name="term_id" required><option value="">Choose term</option>' + terms + '</select></label><label>Subject<input name="subject" required maxlength="120" placeholder="e.g. Mathematics"></label><label>Teacher<select name="teacher_id" required><option value="">Choose assigned subject teacher</option>' + teachers + '</select></label><label>Day<select name="weekday" required>' + days.map((day,index) => '<option value="' + index + '">' + day + '</option>').join('') + '</select></label><label>Room / venue<input name="room" maxlength="120" placeholder="e.g. Room 4"></label><label>Starts<input type="time" name="start_time" required></label><label>Ends<input type="time" name="end_time" required></label></div><p class="muted">New slots are saved as drafts. Publish only after checking the complete class, teacher and room schedule.</p><button class="primary">Save timetable draft</button></form>';
+  }
+  if (!rows.length) return html + '<div class="empty">No timetable slots are available for your account yet.</div>';
+  const grouped = rows.reduce((acc,item) => ((acc[item.weekday] ||= []).push(item),acc), {});
+  html += Object.keys(grouped).sort((a,b)=>Number(a)-Number(b)).map(day => '<section class="panel"><h3>' + days[Number(day)] + '</h3><div class="table-wrap"><table><thead><tr><th>Time</th><th>Class</th><th>Subject</th><th>Teacher</th><th>Room</th><th>Term</th>' + (user.role === "administrator" ? '<th>Status / action</th>' : '') + '</tr></thead><tbody>' +
+    grouped[day].map(item => '<tr><td>' + esc(item.start_time + '–' + item.end_time) + '</td><td>' + esc(item.class_name) + '</td><td>' + esc(item.subject) + '</td><td>' + esc(item.teacher_name) + '</td><td>' + esc(item.room || '—') + '</td><td>' + esc(item.term_name + ' ' + item.academic_year) + '</td>' + (user.role === "administrator" ? '<td>' + esc(item.status) + (item.status === "draft" ? ' <button class="secondary" data-timetable-status="' + item.id + '" data-status="published">Publish</button>' : item.status === "published" ? ' <button class="secondary" data-timetable-status="' + item.id + '" data-status="cancelled">Cancel</button>' : '') + '</td>' : '') + '</tr>').join('') + '</tbody></table></div></section>').join('');
+  return html;
+}
+
 function liveClassroomWorkspace() {
   if (user.role === "student") {
     const rows = state.studentLiveSessions || [];
@@ -296,6 +315,8 @@ function render() {
     html = studentExamResultsWorkspace();
   } else if (tab === "announcements") {
     html = announcementsWorkspace();
+  } else if (tab === "timetable" && ["student","teacher","administrator","parent"].includes(user.role)) {
+    html = timetableWorkspace();
   } else if (tab === "live-classroom" && ["student","teacher","administrator"].includes(user.role)) {
     html = liveClassroomWorkspace();
   } else if (tab === "attendance" && ["teacher","administrator"].includes(user.role)) {
@@ -661,6 +682,25 @@ async function bindActions() {
   });
 
 
+  const timetableForm = document.querySelector("#timetable-form");
+  if (timetableForm) timetableForm.addEventListener("submit", async event => {
+    event.preventDefault(); const data = new FormData(timetableForm);
+    try {
+      await request("/api/admin/timetable", {method:"POST", body:JSON.stringify({
+        term_id:Number(data.get("term_id")), class_id:Number(data.get("class_id")),
+        subject:data.get("subject"), teacher_id:Number(data.get("teacher_id")),
+        weekday:Number(data.get("weekday")), start_time:data.get("start_time"),
+        end_time:data.get("end_time"), room:data.get("room") || ""
+      })});
+      state.timetable = await request("/api/timetable"); state.message = "Timetable draft saved. Review the complete schedule before publishing."; render();
+    } catch(error) { state.error=error.message; render(); }
+  });
+  document.querySelectorAll("[data-timetable-status]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      await request("/api/admin/timetable/" + button.dataset.timetableStatus + "/status", {method:"PATCH", body:JSON.stringify({status:button.dataset.status})});
+      state.timetable = await request("/api/timetable"); state.message = "Timetable status updated."; render();
+    } catch(error) { state.error=error.message; render(); }
+  }));
   const announcementForm = document.querySelector("#announcement-form");
   if (announcementForm) announcementForm.addEventListener("submit", async event => {
     event.preventDefault(); const data = new FormData(announcementForm);
