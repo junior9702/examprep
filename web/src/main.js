@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -97,9 +97,9 @@ function shell(content) {
   const nav = [["dashboard","Overview"]];
   if (user.role === "student") nav.push(["learning","Learning centre"],["practice","Practice exams"]);
   if (user.role === "parent") nav.push(["parent","My children"]);
-  if (user.role === "teacher") nav.push(["teaching","Teaching workspace"],["attendance","Attendance"]);
+  if (user.role === "teacher") nav.push(["teaching","Teaching workspace"],["attendance","Attendance"],["reports","Performance reports"]);
   nav.push(["assignments","Assignments"],["materials","Study materials"]);
-  if (user.role === "administrator") nav.push(["people","Users & courses"],["schools","School management"],["attendance","Attendance"]);
+  if (user.role === "administrator") nav.push(["people","Users & courses"],["schools","School management"],["attendance","Attendance"],["reports","Performance reports"]);
   root.innerHTML = '<div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark small">EP</span><span>ExamPrep <b>Kenya</b></span></div><div class="side-caption">WORKSPACE</div><nav>' +
     nav.map(([id,label]) => '<button class="nav-item ' + (tab === id ? "active" : "") + '" data-tab="' + id + '">' + label + '</button>').join("") +
     '</nav><div class="sidebar-bottom"><div class="user-mini"><div class="avatar">' + esc((user.full_name || "U").slice(0,1).toUpperCase()) + '</div><div><b>' + esc(user.full_name) + '</b><small>' + esc(roleName(user.role)) + '</small></div></div><button class="nav-item" id="logout">Sign out</button></div></aside>' +
@@ -108,7 +108,7 @@ function shell(content) {
   document.querySelector("#logout").addEventListener("click", () => { token=""; user=null; localStorage.removeItem("examprep_token"); localStorage.removeItem("examprep_user"); authView(); });
 }
 
-function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", parent:"Parent portal" })[tab] || "Dashboard"; }
+function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", reports:"Class performance reports", parent:"Parent portal" })[tab] || "Dashboard"; }
 function statCard(label, value) { return '<article class="stat-card"><span>' + esc(label) + '</span><strong>' + esc(value ?? 0) + '</strong></article>'; }
 function fileCard(file) {
   return '<article class="file-card"><div class="file-icon">FILE</div><div class="file-info"><b>' + esc(file.original_name) + '</b><small>' + Math.max(1, Math.round((file.size_bytes || 0)/1024)) + ' KB</small></div><button class="secondary" data-download="' + file.id + '">Download</button></article>';
@@ -120,6 +120,24 @@ function assignmentCard(item) {
     (submitted ? '<div class="result-line">Score: ' + esc(item.score ?? "Pending") + ' · ' + esc(item.feedback || "No feedback yet") + '</div>' :
     '<form class="submit-form" data-assignment="' + item.id + '"><label>Your response<textarea name="response" rows="3" placeholder="Write your answer here..."></textarea></label><label class="file-input">Attach your work (PDF or image)<input name="attachment" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp"></label><button class="primary">Submit assignment</button></form>') + '</article>';
 }
+function classReportsWorkspace() {
+  const options = state.attendanceClasses.map(item => '<option value="' + item.id + '"' + (state.reportClassId === item.id ? ' selected' : '') + '>' + esc(item.school_name + ' · ' + item.name + (item.stream ? ' ' + item.stream : '')) + '</option>').join('');
+  const report = state.classReport;
+  return '<div class="section-heading"><div><h2>Class performance</h2><p>Review quiz averages, subject strengths, attendance and learner progress.</p></div></div>' +
+    '<div class="panel"><div class="form-grid"><label>Select class<select id="report-class"><option value="">Choose a class</option>' + options + '</select></label><div class="form-actions"><button class="primary" id="load-class-report">Generate report</button></div></div></div>' +
+    (!report ? '<div class="empty">Choose a class to generate its performance report.</div>' :
+      '<div class="stats-grid">' +
+      statCard("Learners", report.summary.students) +
+      statCard("Class quiz average", report.summary.class_average_percentage == null ? "No data" : report.summary.class_average_percentage + "%") +
+      statCard("Quiz attempts", report.summary.quiz_attempts) +
+      statCard("Attendance", report.summary.attendance_percentage == null ? "No data" : report.summary.attendance_percentage + "%") +
+      '</div><div class="panel"><h3>Subject performance</h3>' +
+      (report.subject_performance.length ? '<div class="table-wrap"><table><thead><tr><th>Subject</th><th>Attempts</th><th>Average</th></tr></thead><tbody>' + report.subject_performance.map(x => '<tr><td>' + esc(x.subject) + '</td><td>' + x.attempts + '</td><td>' + x.average_percentage + '%</td></tr>').join('') + '</tbody></table></div>' : '<p class="muted">No quiz attempts recorded yet.</p>') +
+      '</div><div class="panel"><h3>Learner ranking and attendance</h3><div class="table-wrap"><table><thead><tr><th>Rank</th><th>Learner</th><th>Quiz attempts</th><th>Average</th><th>Attendance</th></tr></thead><tbody>' +
+      report.learners.map(x => '<tr><td>' + (x.rank ?? '—') + '</td><td>' + esc(x.student_name) + '</td><td>' + x.quiz_attempts + '</td><td>' + (x.average_percentage == null ? '—' : x.average_percentage + '%') + '</td><td>' + (x.attendance_percentage == null ? '—' : x.attendance_percentage + '%') + '</td></tr>').join('') +
+      '</tbody></table></div><p class="tiny muted">Attendance percentage is based on recorded class sessions; late arrivals count as present. Learners without quiz attempts are unranked.</p></div>');
+}
+
 function render() {
   if (!token || !user) return authView();
   let html = "";
@@ -371,6 +389,16 @@ async function bindActions() {
       tab = "parent"; render();
     } catch (error) { state.error = error.message; render(); }
   }));
+  const loadReport = document.querySelector("#load-class-report");
+  if (loadReport) loadReport.addEventListener("click", async () => {
+    const classId = Number(document.querySelector("#report-class").value);
+    if (!classId) { state.error = "Choose a class first."; render(); return; }
+    try {
+      state.reportClassId = classId;
+      state.classReport = await request("/api/classes/" + classId + "/reports");
+      render();
+    } catch (error) { state.error = error.message; render(); }
+  });
   const loadAttendance = document.querySelector("#load-attendance");
   if (loadAttendance) loadAttendance.addEventListener("click", async () => {
     const classId = Number(document.querySelector("#attendance-class").value);
