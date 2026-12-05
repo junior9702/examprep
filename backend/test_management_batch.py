@@ -1187,8 +1187,10 @@ with TestClient(app) as client:
         "description": "Please check in with my child about a recurring wellbeing concern."
     })
     check(parent_report.status_code == 201, "Linked parent can report a concern for their learner")
+    with SessionLocal() as db:
+        other_student_id = db.query(models.User).filter_by(email="second-teacher@example.com").first().id
     other_student_report = client.post("/api/wellbeing/reports", headers=student_headers, json={
-        "student_id": communication_student_id, "class_id": communication_class_id,
+        "student_id": other_student_id, "class_id": communication_class_id,
         "category": "safety", "urgency": "normal", "description": "Attempt to report for another learner."
     })
     check(other_student_report.status_code == 403, "Student cannot submit a report for another learner")
