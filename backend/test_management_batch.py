@@ -953,3 +953,49 @@ with TestClient(app) as client:
     print("\nALL MANAGEMENT API TESTS PASSED")
 
 temp_dir.cleanup()
+
+
+    # Timetable planning, overlap protection and role-scoped visibility.
+    timetable_payload = {
+        "term_id": term_id, "class_id": class_id, "subject": "Mathematics",
+        "teacher_id": teacher_id, "weekday": 0, "start_time": "08:00",
+        "end_time": "09:00", "room": "Room A"
+    }
+    timetable_draft = client.post("/api/admin/timetable", headers=admin_headers, json=timetable_payload)
+    check(timetable_draft.status_code == 201 and timetable_draft.json()["status"] == "draft",
+          "Administrator creates a draft timetable slot for an assigned subject teacher")
+    timetable_id = timetable_draft.json()["id"]
+    timetable_clash = client.post("/api/admin/timetable", headers=admin_headers,
+        json={**timetable_payload, "start_time":"08:30", "end_time":"09:30", "room":"Room B"})
+    check(timetable_clash.status_code == 409,
+          "Timetable rejects overlapping lessons for the same class")
+    invalid_teacher_slot = client.post("/api/admin/timetable", headers=admin_headers,
+        json={**timetable_payload, "teacher_id":student_record["id"], "weekday":1})
+    check(invalid_teacher_slot.status_code == 422,
+          "Timetable rejects a non-teacher or unassigned teacher")
+    student_draft_timetable = client.get("/api/timetable", headers=student_headers)
+    check(student_draft_timetable.status_code == 200 and all(x["id"] != timetable_id for x in student_draft_timetable.json()),
+          "Students cannot see unpublished timetable drafts")
+    publish_timetable = client.patch(f"/api/admin/timetable/{timetable_id}/status",
+        headers=admin_headers, json={"status":"published"})
+    check(publish_timetable.status_code == 200 and publish_timetable.json()["status"] == "published",
+          "Administrator publishes a timetable slot")
+    student_timetable = client.get("/api/timetable", headers=student_headers)
+    parent_timetable = client.get("/api/timetable", headers=parent_headers)
+    teacher_timetable = client.get("/api/timetable", headers=teacher_headers)
+    check(student_timetable.status_code == 200 and any(x["id"] == timetable_id for x in student_timetable.json()),
+          "Enrolled student can view the published class timetable")
+    check(parent_timetable.status_code == 200 and any(x["id"] == timetable_id for x in parent_timetable.json()),
+          "Linked parent can view the child's published class timetable")
+    check(teacher_timetable.status_code == 200 and any(x["id"] == timetable_id for x in teacher_timetable.json()),
+          "Assigned teacher can view their published class timetable")
+    hidden_unlinked_timetable = client.get("/api/timetable", headers=headers(
+        client.post("/api/auth/register", json={"full_name":"Unlinked Parent","email":"unlinked-parent@example.com",
+            "phone":"","password":"TestPassword123","role":"parent"}).json()["access_token"]
+    ))
+    check(hidden_unlinked_timetable.status_code == 200 and hidden_unlinked_timetable.json() == [],
+          "Unlinked parent cannot view another learner's timetable")
+    cancelled_timetable = client.patch(f"/api/admin/timetable/{timetable_id}/status",
+        headers=admin_headers, json={"status":"cancelled"})
+    check(cancelled_timetable.status_code == 200 and cancelled_timetable.json()["status"] == "cancelled",
+          "Administrator can cancel a timetable slot during an open term")
