@@ -1028,6 +1028,11 @@ with TestClient(app) as client:
         headers=admin_headers, json={"status":"cancelled"})
     check(cancelled_timetable.status_code == 200 and cancelled_timetable.json()["status"] == "cancelled",
           "Administrator can cancel a timetable slot during an open term")
+    replacement_slot = client.post("/api/admin/timetable", headers=admin_headers, json=timetable_payload)
+    republish_conflict = client.patch(f"/api/admin/timetable/{timetable_id}/status",
+        headers=admin_headers, json={"status":"published"})
+    check(replacement_slot.status_code == 201 and republish_conflict.status_code == 409,
+          "Publishing a previously cancelled slot rechecks for newly created timetable clashes")
 
 
     print("\nALL MANAGEMENT API TESTS PASSED")
