@@ -435,3 +435,39 @@ with TestClient(app) as client:
 
 temp_dir.cleanup()
 
+    # Class performance report: only assigned teachers and administrators may view it.
+    school = client.post("/api/admin/schools", headers=admin_headers, json={
+        "name": "Report Test School", "code": "REPORT-TEST", "county": "Migori"
+    })
+    check(school.status_code == 201, "Create school for performance report")
+    school_id = school.json()["id"]
+    school_class = client.post(
+        f"/api/admin/schools/{school_id}/classes",
+        headers=admin_headers,
+        json={"name": "Form 4", "level": "Form 4", "stream": "East", "academic_year": "2026"}
+    )
+    check(school_class.status_code == 201, "Create class for performance report")
+    class_id = school_class.json()["id"]
+    enrol = client.post(
+        f"/api/admin/classes/{class_id}/students",
+        headers=admin_headers,
+        json={"student_id": next(x["id"] for x in users.json()["users"] if x["email"] == "student@example.com")}
+    )
+    check(enrol.status_code == 201, "Enrol student for performance report")
+    assign = client.post(
+        f"/api/admin/classes/{class_id}/teachers",
+        headers=admin_headers,
+        json={"teacher_id": teacher_id, "subject": "Mathematics"}
+    )
+    check(assign.status_code == 201, "Assign teacher for performance report")
+    report = client.get(f"/api/classes/{class_id}/reports", headers=teacher_headers)
+    check(
+        report.status_code == 200
+        and report.json()["summary"]["students"] == 1
+        and report.json()["summary"]["quiz_attempts"] == 1
+        and report.json()["summary"]["class_average_percentage"] == 100.0
+        and report.json()["learners"][0]["rank"] == 1,
+        "Assigned teacher receives accurate class quiz performance and learner ranking"
+    )
+    denied_report = client.get(f"/api/classes/{class_id}/reports", headers=student_headers)
+    check(denied_report.status_code == 403, "Students cannot access class performance reports")
