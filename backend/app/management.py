@@ -1148,6 +1148,210 @@ def class_performance_report(
         ))
     }
 
+
+class TermReportCardCommentUpdate(BaseModel):
+    teacher_comment: str = Field(default="", max_length=5000)
+
+
+def term_report_card_data(record, term):
+    return {
+        "id": record.id, "term_id": record.term_id, "class_id": record.class_id,
+        "student_id": record.student_id, "academic_year": term.academic_year,
+        "term_name": term.name, "teacher_comment": record.teacher_comment,
+        "status": record.status, "updated_at": record.updated_at,
+        "approved_at": record.approved_at
+    }
+
+
+def build_term_report_card_snapshot(class_id, student_id, term, db, teacher):
+    snapshot = student_report_card(class_id, student_id, db, teacher)
+    assignments = db.scalars(select(models.TeacherClassAssignment).where(
+        models.TeacherClassAssignment.class_id == class_id
+    )).all()
+    subjects = sorted({item.subject for item in assignments if item.subject})
+    courses = db.scalars(select(models.Course).where(
+        models.Course.subject.in_(subjects)
+    )).all() if subjects else []
+    course_map = {item.id: item for item in courses}
+    course_ids = list(course_map)
+    attempts = db.scalars(select(models.QuizAttempt).where(
+        models.QuizAttempt.student_id == student_id,
+        models.QuizAttempt.course_id.in_(course_ids),
+        func.date(models.QuizAttempt.completed_at) >= term.start_date,
+        func.date(models.QuizAttempt.completed_at) <= term.end_date
+    ).order_by(models.QuizAttempt.completed_at.desc())).all() if course_ids else []
+    subject_rows = []
+    total_score = total_questions = 0
+    for subject in subjects:
+        matching = [item for item in attempts if course_map[item.course_id].subject == subject and item.total > 0]
+        score = sum(item.score for item in matching)
+        questions = sum(item.total for item in matching)
+        total_score += score
+        total_questions += questions
+        subject_rows.append({
+            "subject": subject, "attempts": len(matching), "score": score, "total": questions,
+            "average_percentage": round(score * 100 / questions, 1) if questions else None
+        })
+    bands = db.scalars(select(models.SchoolGradingBand).where(
+        models.SchoolGradingBand.school_id == db.get(models.SchoolClass, class_id).school_id
+    ).order_by(models.SchoolGradingBand.min_score.desc())).all()
+    for row in subject_rows:
+        rounded = round(row["average_percentage"]) if row["average_percentage"] is not None else None
+        band = next((item for item in bands if rounded is not None and item.min_score <= rounded <= item.max_score), None)
+        row["grade"] = band.label if band else None
+        row["grade_point"] = band.grade_point if band else None
+    records = db.scalars(select(models.AttendanceRecord).where(
+        models.AttendanceRecord.class_id == class_id,
+        models.AttendanceRecord.student_id == student_id,
+        models.AttendanceRecord.attendance_date >= term.start_date,
+        models.AttendanceRecord.attendance_date <= term.end_date
+    )).all()
+    counts = {status: sum(1 for item in records if item.status == status)
+              for status in ("present", "late", "absent", "excused")}
+    attended = counts["present"] + counts["late"]
+    snapshot["term"] = {"id": term.id, "name": term.name, "number": term.term_number,
+                        "academic_year": term.academic_year, "start_date": term.start_date.isoformat(),
+                        "end_date": term.end_date.isoformat()}
+    snapshot["issued_at"] = date.today().isoformat()
+    snapshot["subjects"] = subject_rows
+    snapshot["summary"] = {
+        "quiz_attempts": sum(item["attempts"] for item in subject_rows),
+        "average_percentage": round(total_score * 100 / total_questions, 1) if total_questions else None,
+        "attendance_sessions": len(records),
+        "attendance_percentage": round(attended * 100 / len(records), 1) if records else None,
+        "attendance": counts
+    }
+    snapshot["approval"] = {"status": "draft", "approved_at": None}
+    snapshot["teacher_comment"] = ""
+    return snapshot
+
+
+@router.post("/api/classes/{class_id}/terms/{term_id}/students/{student_id}/report-card/draft")
+def save_term_report_card_draft(
+    class_id: int, term_id: int, student_id: int, data: TermReportCardCommentUpdate,
+    db: Session = Depends(get_db), teacher: models.User = Depends(require_roles("teacher"))
+):
+    assigned = db.scalar(select(models.TeacherClassAssignment.id).where(
+        models.TeacherClassAssignment.class_id == class_id,
+        models.TeacherClassAssignment.teacher_id == teacher.id
+    ))
+    if not assigned:
+        raise HTTPException(403, "You are not assigned to this class")
+    school_class = db.get(models.SchoolClass, class_id)
+    term = db.get(models.AcademicTerm, term_id)
+    if not school_class or not term or term.school_id != school_class.school_id or term.academic_year != school_class.academic_year:
+        raise HTTPException(404, "Class or academic term not found")
+    if term.status != "closed":
+        raise HTTPException(409, "Close the academic term before submitting term report cards")
+    enrolled = db.scalar(select(models.SchoolEnrollment.id).where(
+        models.SchoolEnrollment.class_id == class_id,
+        models.SchoolEnrollment.student_id == student_id
+    ))
+    if not enrolled:
+        raise HTTPException(404, "Student is not enrolled in this class")
+    snapshot = build_term_report_card_snapshot(class_id, student_id, term, db, teacher)
+    record = db.scalar(select(models.TermReportCardRecord).where(
+        models.TermReportCardRecord.term_id == term_id,
+        models.TermReportCardRecord.class_id == class_id,
+        models.TermReportCardRecord.student_id == student_id
+    ))
+    if record and record.status == "approved":
+        raise HTTPException(409, "Approved term report cards cannot be edited")
+    if not record:
+        record = models.TermReportCardRecord(
+            term_id=term_id, class_id=class_id, student_id=student_id,
+            created_by=teacher.id, updated_by=teacher.id
+        )
+        db.add(record)
+    record.teacher_comment = data.teacher_comment.strip()
+    snapshot["teacher_comment"] = record.teacher_comment
+    record.snapshot_json = json.dumps(snapshot)
+    record.status = "draft"
+    record.updated_by = teacher.id
+    record.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(record)
+    return {**term_report_card_data(record, term), "snapshot": snapshot}
+
+
+@router.get("/api/admin/classes/{class_id}/terms/{term_id}/report-cards")
+def admin_term_report_card_queue(
+    class_id: int, term_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    school_class = db.get(models.SchoolClass, class_id)
+    term = db.get(models.AcademicTerm, term_id)
+    if not school_class or not term or term.school_id != school_class.school_id or term.academic_year != school_class.academic_year:
+        raise HTTPException(404, "Class or academic term not found")
+    rows = db.execute(select(models.TermReportCardRecord, models.User)
+        .join(models.User, models.User.id == models.TermReportCardRecord.student_id)
+        .where(models.TermReportCardRecord.class_id == class_id,
+               models.TermReportCardRecord.term_id == term_id)
+        .order_by(models.User.full_name)).all()
+    return [{**term_report_card_data(record, term), "student_name": student.full_name,
+             "snapshot": json.loads(record.snapshot_json or "{}")} for record, student in rows]
+
+
+@router.patch("/api/admin/term-report-cards/{record_id}/approve")
+def approve_term_report_card(
+    record_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    record = db.get(models.TermReportCardRecord, record_id)
+    if not record:
+        raise HTTPException(404, "Term report card not found")
+    if not db.scalar(select(models.SchoolEnrollment.id).where(
+        models.SchoolEnrollment.class_id == record.class_id,
+        models.SchoolEnrollment.student_id == record.student_id
+    )):
+        raise HTTPException(409, "Learner is no longer enrolled in this class")
+    term = db.get(models.AcademicTerm, record.term_id)
+    record.status = "approved"
+    record.approved_by = admin.id
+    record.approved_at = datetime.now(timezone.utc)
+    snapshot = json.loads(record.snapshot_json or "{}")
+    snapshot["approval"] = {"status": "approved", "approved_at": record.approved_at.isoformat()}
+    record.snapshot_json = json.dumps(snapshot)
+    db.commit()
+    db.refresh(record)
+    return term_report_card_data(record, term)
+
+
+@router.get("/api/parent/students/{student_id}/term-report-cards")
+def parent_approved_term_report_cards(
+    student_id: int, db: Session = Depends(get_db),
+    parent: models.User = Depends(require_roles("parent"))
+):
+    linked = db.scalar(select(models.ParentStudentLink.id).where(
+        models.ParentStudentLink.parent_id == parent.id,
+        models.ParentStudentLink.student_id == student_id
+    ))
+    if not linked:
+        raise HTTPException(404, "Linked student not found")
+    rows = db.execute(select(models.TermReportCardRecord, models.AcademicTerm)
+        .join(models.AcademicTerm, models.AcademicTerm.id == models.TermReportCardRecord.term_id)
+        .where(models.TermReportCardRecord.student_id == student_id,
+               models.TermReportCardRecord.status == "approved")
+        .order_by(models.AcademicTerm.academic_year.desc(), models.AcademicTerm.term_number.desc())).all()
+    return [{**term_report_card_data(record, term),
+             "snapshot": json.loads(record.snapshot_json or "{}")} for record, term in rows]
+
+
+@router.get("/api/parent/students/{student_id}/term-report-cards/{record_id}")
+def parent_view_term_report_card(
+    student_id: int, record_id: int, db: Session = Depends(get_db),
+    parent: models.User = Depends(require_roles("parent"))
+):
+    linked = db.scalar(select(models.ParentStudentLink.id).where(
+        models.ParentStudentLink.parent_id == parent.id,
+        models.ParentStudentLink.student_id == student_id
+    ))
+    record = db.get(models.TermReportCardRecord, record_id)
+    if not linked or not record or record.student_id != student_id or record.status != "approved":
+        raise HTTPException(404, "Approved linked learner term report card not found")
+    return json.loads(record.snapshot_json or "{}")
+
+
 @router.get("/api/classes/{class_id}/students/{student_id}/report-card")
 def student_report_card(
     class_id: int,
