@@ -2499,3 +2499,139 @@ def mark_announcement_read(
         db.commit()
         db.refresh(receipt)
     return {"announcement_id": announcement_id, "is_read": True, "read_at": receipt.read_at}
+
+
+class TimetableEntryCreate(BaseModel):
+    term_id: int = Field(gt=0)
+    class_id: int = Field(gt=0)
+    subject: str = Field(min_length=2, max_length=120)
+    teacher_id: int = Field(gt=0)
+    weekday: int = Field(ge=0, le=6)
+    start_time: str = Field(pattern=r"^([01]\\d|2[0-3]):[0-5]\\d$")
+    end_time: str = Field(pattern=r"^([01]\\d|2[0-3]):[0-5]\\d$")
+    room: str = Field(default="", max_length=120)
+
+
+class TimetableStatusUpdate(BaseModel):
+    status: str = Field(pattern="^(published|cancelled)$")
+
+
+def timetable_entry_data(item, db):
+    school_class = db.get(models.SchoolClass, item.class_id)
+    term = db.get(models.AcademicTerm, item.term_id)
+    teacher = db.get(models.User, item.teacher_id)
+    school = db.get(models.School, school_class.school_id) if school_class else None
+    return {
+        "id": item.id, "term_id": item.term_id, "term_name": term.name if term else "",
+        "academic_year": term.academic_year if term else "",
+        "school_id": school.id if school else None, "school_name": school.name if school else "",
+        "class_id": item.class_id,
+        "class_name": (school_class.name + (" " + school_class.stream if school_class.stream else "")) if school_class else "",
+        "subject": item.subject, "teacher_id": item.teacher_id,
+        "teacher_name": teacher.full_name if teacher else "Unassigned",
+        "weekday": item.weekday, "weekday_name": ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"][item.weekday],
+        "start_time": item.start_time, "end_time": item.end_time, "room": item.room,
+        "status": item.status
+    }
+
+
+@router.post("/api/admin/timetable", status_code=201)
+def create_timetable_entry(
+    data: TimetableEntryCreate, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    school_class = db.get(models.SchoolClass, data.class_id)
+    term = db.get(models.AcademicTerm, data.term_id)
+    teacher = db.get(models.User, data.teacher_id)
+    if not school_class:
+        raise HTTPException(404, "Class not found")
+    if not term or term.school_id != school_class.school_id or term.academic_year != school_class.academic_year:
+        raise HTTPException(422, "Choose an academic term for this class and academic year")
+    if term.status != "open":
+        raise HTTPException(409, "Timetable changes are only allowed while the academic term is open")
+    if not teacher or teacher.role != "teacher" or not teacher.is_active:
+        raise HTTPException(422, "Choose an active teacher account")
+    subject = data.subject.strip()
+    assignment = db.scalar(select(models.TeacherClassAssignment).where(
+        models.TeacherClassAssignment.class_id == school_class.id,
+        models.TeacherClassAssignment.teacher_id == teacher.id,
+        func.lower(models.TeacherClassAssignment.subject) == subject.lower()
+    ))
+    if not assignment:
+        raise HTTPException(422, "The teacher must be assigned to this class and subject")
+    if datetime.strptime(data.end_time, "%H:%M").time() <= datetime.strptime(data.start_time, "%H:%M").time():
+        raise HTTPException(422, "End time must be later than start time")
+    start_min = int(data.start_time[:2]) * 60 + int(data.start_time[3:])
+    end_min = int(data.end_time[:2]) * 60 + int(data.end_time[3:])
+    conflicts = db.scalars(select(models.TimetableEntry).join(
+        models.SchoolClass, models.SchoolClass.id == models.TimetableEntry.class_id
+    ).where(
+        models.TimetableEntry.term_id == term.id,
+        models.TimetableEntry.weekday == data.weekday,
+        models.TimetableEntry.status != "cancelled",
+        models.TimetableEntry.start_time < data.end_time,
+        models.TimetableEntry.end_time > data.start_time
+    )).all()
+    for existing in conflicts:
+        same_class = existing.class_id == school_class.id
+        same_teacher = existing.teacher_id == teacher.id
+        same_room = bool(data.room.strip()) and existing.room.strip().casefold() == data.room.strip().casefold() and existing.class_id != school_class.id
+        if same_class:
+            raise HTTPException(409, "Class timetable clash: this class already has a lesson during that time")
+        if same_teacher:
+            raise HTTPException(409, "Teacher timetable clash: this teacher is already scheduled")
+        existing_class = db.get(models.SchoolClass, existing.class_id)
+        if same_room and existing_class and existing_class.school_id == school_class.school_id:
+            raise HTTPException(409, "Room timetable clash: this room is already booked")
+    item = models.TimetableEntry(
+        term_id=term.id, class_id=school_class.id, subject=subject, teacher_id=teacher.id,
+        weekday=data.weekday, start_time=data.start_time, end_time=data.end_time,
+        room=data.room.strip(), status="draft", created_by=admin.id
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return timetable_entry_data(item, db)
+
+
+@router.get("/api/timetable")
+def list_timetable(
+    term_id: int | None = None, db: Session = Depends(get_db),
+    user: models.User = Depends(require_roles("administrator", "teacher", "student", "parent"))
+):
+    query = select(models.TimetableEntry).where(models.TimetableEntry.status == "published")
+    if user.role == "administrator":
+        query = select(models.TimetableEntry)
+    elif user.role == "teacher":
+        class_ids = select(models.TeacherClassAssignment.class_id).where(models.TeacherClassAssignment.teacher_id == user.id)
+        query = query.where(models.TimetableEntry.class_id.in_(class_ids))
+    elif user.role == "student":
+        class_ids = select(models.SchoolEnrollment.class_id).where(models.SchoolEnrollment.student_id == user.id)
+        query = query.where(models.TimetableEntry.class_id.in_(class_ids))
+    else:
+        student_ids = select(models.ParentStudentLink.student_id).where(models.ParentStudentLink.parent_id == user.id)
+        class_ids = select(models.SchoolEnrollment.class_id).where(models.SchoolEnrollment.student_id.in_(student_ids))
+        query = query.where(models.TimetableEntry.class_id.in_(class_ids))
+    if term_id:
+        query = query.where(models.TimetableEntry.term_id == term_id)
+    rows = db.scalars(query.order_by(
+        models.TimetableEntry.weekday, models.TimetableEntry.start_time, models.TimetableEntry.id
+    )).all()
+    return [timetable_entry_data(item, db) for item in rows]
+
+
+@router.patch("/api/admin/timetable/{entry_id}/status")
+def update_timetable_status(
+    entry_id: int, data: TimetableStatusUpdate, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    item = db.get(models.TimetableEntry, entry_id)
+    if not item:
+        raise HTTPException(404, "Timetable entry not found")
+    term = db.get(models.AcademicTerm, item.term_id)
+    if not term or term.status != "open":
+        raise HTTPException(409, "Only open-term timetable entries can be changed")
+    item.status = data.status
+    db.commit()
+    db.refresh(item)
+    return timetable_entry_data(item, db)
