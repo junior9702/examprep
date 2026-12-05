@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -85,12 +85,16 @@ async function refresh() {
         request("/api/admin/overview"), request("/api/admin/users"), request("/api/admin/courses"),
         request("/api/teacher/assignments"), request("/api/files?purpose=study_material"), request("/api/admin/schools"), request("/api/teacher/classes")
       ]);
-      const gradingScales = {};
+      const gradingScales = {}, academicTerms = {};
       await Promise.all(schools.map(async school => {
-        try { const result = await request("/api/admin/schools/" + school.id + "/grading-scale"); gradingScales[school.id] = result.bands || []; }
-        catch { gradingScales[school.id] = []; }
+        const [grading, terms] = await Promise.all([
+          request("/api/admin/schools/" + school.id + "/grading-scale").catch(() => ({bands:[]})),
+          request("/api/admin/schools/" + school.id + "/terms").catch(() => [])
+        ]);
+        gradingScales[school.id] = grading.bands || [];
+        academicTerms[school.id] = terms;
       }));
-      Object.assign(state, { stats, users: users.users || [], courses, assignments, materials, schools, attendanceClasses, gradingScales });
+      Object.assign(state, { stats, users: users.users || [], courses, assignments, materials, schools, attendanceClasses, gradingScales, academicTerms });
     } else {
       state.error = "This dashboard is not available for the current account role.";
     }
@@ -200,6 +204,7 @@ function render() {
     html = '<div class="section-heading"><h2>Schools, classes and streams</h2><p>Set up school records, organise classes and manage student and teacher placement.</p></div>' +
       '<form id="school-form" class="panel create-panel"><h3>Register a school</h3><div class="question-option-grid"><label>School name<input name="name" required maxlength="200" placeholder="e.g. Rongo Secondary School"></label><label>School code<input name="code" required maxlength="40" pattern="[A-Za-z0-9_-]+" placeholder="e.g. RONGO-001"></label></div><label>County<input name="county" maxlength="100" placeholder="e.g. Migori"></label><button class="primary">Register school</button></form>' +
       (state.schools.map(school => '<article class="panel school-card"><div class="panel-head"><div><span class="pill">' + esc(school.code) + '</span><h3>' + esc(school.name) + '</h3><p class="muted">' + esc(school.county || "County not set") + ' · ' + esc(school.classes) + ' classes</p></div><button class="secondary" data-school-classes="' + school.id + '">Load classes</button></div>' +
+      '<details class="panel"><summary>Academic terms and calendar</summary><p class="tiny muted">Create Term 1, 2 and 3 dates for this academic year. Dates in the same year cannot overlap.</p><form class="term-create-form" data-term-school="' + school.id + '"><div class="question-option-grid"><label>Academic year<input name="academic_year" required minlength="4" maxlength="12" value="' + new Date().getFullYear() + '"></label><label>Term<select name="term_number"><option value="1">Term 1</option><option value="2">Term 2</option><option value="3">Term 3</option></select></label><label>Start date<input type="date" name="start_date" required></label><label>End date<input type="date" name="end_date" required></label></div><button class="secondary">Add academic term</button></form>' + ((state.academicTerms[school.id] || []).map(term => '<div class="review-row"><div><b>' + esc(term.name) + ' · ' + esc(term.academic_year) + '</b><small>' + esc(term.start_date) + ' to ' + esc(term.end_date) + ' · ' + esc(term.status) + '</small></div>' + (term.status === 'open' ? '<button class="secondary" data-close-term="' + term.id + '">Close term</button>' : '<span class="pill">Closed</span>') + '</div>').join('') || '<p class="muted small-text">No terms configured for this school yet.</p>') + '</details>' +
       '<details class="panel"><summary>Configure grading scale</summary><p class="tiny muted">Ranges must cover 0–100 without gaps or overlaps.</p><form class="grading-scale-form" data-grading-school="' + school.id + '"><div class="question-option-grid">' + (state.gradingScales[school.id]?.length ? state.gradingScales[school.id].map(band => ({label:band.label,min:band.min_score,max:band.max_score})) : [{label:"E",min:0,max:49},{label:"D",min:50,max:59},{label:"C",min:60,max:69},{label:"B",min:70,max:79},{label:"A",min:80,max:100}]).map((band,i) => '<label>Grade ' + (i+1) + '<input name="label_' + i + '" value="' + band.label + '" maxlength="20" required></label><label>Minimum %<input name="min_' + i + '" type="number" min="0" max="100" value="' + band.min + '" required></label><label>Maximum %<input name="max_' + i + '" type="number" min="0" max="100" value="' + band.max + '" required></label>').join("") + '</div><button class="secondary">Save grading scale</button></form></details>' +
       '<form class="lesson-create-form" data-create-class="' + school.id + '"><h4>Create class / stream</h4><div class="question-option-grid"><label>Class name<input name="name" required placeholder="Form 1"></label><label>Level<input name="level" placeholder="Senior Secondary"></label><label>Stream<input name="stream" placeholder="East"></label><label>Academic year<input name="academic_year" required minlength="4" maxlength="12" value="' + new Date().getFullYear() + '"></label></div><button class="primary">Create class</button></form>' +
       ((state.schoolClasses[school.id] || []).map(cls => '<div class="review-row"><div><b>' + esc(cls.name) + (cls.stream ? ' · ' + esc(cls.stream) : '') + '</b><small>' + esc(cls.level) + ' · ' + esc(cls.academic_year) + ' · ' + esc(cls.students) + ' students · ' + esc(cls.teachers) + ' teachers</small></div><button class="secondary" data-open-attendance="' + cls.id + '">Take attendance</button></div>' +
@@ -565,6 +570,26 @@ async function bindActions() {
       await refresh(); tab = "schools"; render();
     } catch (error) { state.error = error.message; render(); }
   });
+  document.querySelectorAll(".term-create-form").forEach(form => form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const data = new FormData(form), schoolId = Number(form.dataset.termSchool);
+    try {
+      await request("/api/admin/schools/" + schoolId + "/terms", { method:"POST", body:JSON.stringify({
+        academic_year:data.get("academic_year"), term_number:Number(data.get("term_number")),
+        start_date:data.get("start_date"), end_date:data.get("end_date")
+      }) });
+      state.academicTerms[schoolId] = await request("/api/admin/schools/" + schoolId + "/terms");
+      state.message = "Academic term created.";
+      render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
+  document.querySelectorAll("[data-close-term]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      const termId = Number(button.dataset.closeTerm);
+      await request("/api/admin/terms/" + termId + "/status", { method:"PATCH", body:JSON.stringify({status:"closed"}) });
+      await refresh(); tab = "schools"; state.message = "Academic term closed."; render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
   document.querySelectorAll("[data-school-classes]").forEach(button => button.addEventListener("click", async () => {
     try {
       const id = Number(button.dataset.schoolClasses);
