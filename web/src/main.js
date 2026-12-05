@@ -78,8 +78,8 @@ async function refresh() {
       ]);
       Object.assign(state, { stats, assignments, materials, practiceCourses: courses, attendanceClasses, teacherLiveSessions });
     } else if (role === "parent") {
-      const parentStudents = await request("/api/parent/students");
-      Object.assign(state, { parentStudents });
+      const [parentStudents, parentCommunicationOptions] = await Promise.all([request("/api/parent/students"), request("/api/parent/communication-options")]);
+      Object.assign(state, { parentStudents, parentCommunicationOptions });
     } else if (role === "administrator") {
       const [stats, users, courses, assignments, materials, schools, attendanceClasses, teacherLiveSessions] = await Promise.all([
         request("/api/admin/overview"), request("/api/admin/users"), request("/api/admin/courses"),
@@ -236,11 +236,8 @@ function communicationWorkspace() {
   const threads = state.communicationThreads || [];
   let html = '<div class="section-heading"><div><h2>Parent–teacher messages</h2><p>Private, learner-linked conversations between a parent and an assigned class teacher.</p></div><span class="pill">'+threads.filter(x=>x.unread).length+' unread</span></div>';
   if (user.role === "parent") {
-    const learners = state.parentStudents || [];
-    const learnerOptions = learners.map(x=>'<option value="'+x.id+'">'+esc(x.full_name)+'</option>').join('');
-    const classOptions = (state.parentCommunicationClasses || []).map(x=>'<option value="'+x.id+'">'+esc(x.name+' · '+x.school_name)+'</option>').join('');
-    const teacherOptions = (state.parentCommunicationTeachers || []).map(x=>'<option value="'+x.id+'">'+esc(x.full_name)+'</option>').join('');
-    html += '<form id="communication-start-form" class="panel create-panel"><h3>Start a conversation</h3><div class="form-grid"><label>My child<select name="student_id" required>'+learnerOptions+'</select></label><label>Class<select name="class_id" required>'+classOptions+'</select></label><label>Teacher<select name="teacher_id" required>'+teacherOptions+'</select></label></div><label>Subject<input name="subject" required maxlength="180"></label><label>Message<textarea name="message" required maxlength="10000" rows="4"></textarea></label><button class="primary">Send message</button></form>';
+    const options = (state.parentCommunicationOptions || []).map(x => '<option value="' + x.student_id + ':' + x.class_id + ':' + x.teacher_id + '">' + esc(x.student_name + " · " + x.class_name + " · " + x.teacher_name + (x.subject ? " (" + x.subject + ")" : "")) + '</option>').join("");
+    html += '<form id="communication-start-form" class="panel create-panel"><h3>Start a conversation</h3><label>Child, class and assigned teacher<select name="assignment" required><option value="">Choose a teacher</option>' + options + '</select></label><label>Subject<input name="subject" required maxlength="180"></label><label>Message<textarea name="message" required maxlength="10000" rows="4"></textarea></label><button class="primary">Send message</button></form>';
   }
   html += '<div class="communication-layout"><section class="panel"><h3>Conversations</h3>'+(threads.length ? threads.map(t=>'<button class="communication-thread '+(state.selectedCommunicationThread===t.id?'active':'')+'" data-open-communication="'+t.id+'"><b>'+esc(t.subject)+'</b><small>'+esc(user.role==='parent'?t.teacher_name:t.parent_name)+' · '+esc(t.student_name)+'</small><span>'+esc(t.last_message||'No messages yet')+'</span>'+(t.unread?'<em>Unread</em>':'')+'</button>').join('') : '<div class="empty">No conversations yet.</div>')+'</section><section class="panel"><h3>Conversation</h3>';
   const selected=threads.find(t=>t.id===state.selectedCommunicationThread);
