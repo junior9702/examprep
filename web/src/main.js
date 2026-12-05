@@ -68,7 +68,7 @@ async function refresh() {
   try {
     const role = user.role;
     if (role === "student") {
-      const [stats, assignments, materials, practiceCourses] = await Promise.all([
+      const [stats, assignments, materials, practiceCourses, studentExams] = await Promise.all([
         request("/api/student/dashboard"), request("/api/student/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/student/exams")
       ]);
       Object.assign(state, { stats, assignments, materials, practiceCourses, studentExams });
@@ -504,7 +504,8 @@ async function bindActions() {
         request("/api/parent/students/" + state.parentStudentId + "/performance"),
         request("/api/parent/students/" + state.parentStudentId + "/attendance"),
         request("/api/parent/students/" + state.parentStudentId + "/report-cards"),
-        request("/api/parent/students/" + state.parentStudentId + "/term-report-cards"),\n        request("/api/parent/students/" + state.parentStudentId + "/exams")
+        request("/api/parent/students/" + state.parentStudentId + "/term-report-cards"),
+        request("/api/parent/students/" + state.parentStudentId + "/exams")
       ]);
       state.parentPerformance = performance; state.parentAttendance = attendance; state.parentReportCards = reportCards; state.parentTermReportCards = termReportCards; state.parentExams = parentExams; state.parentExamResult = null;
       tab = "parent"; render();
