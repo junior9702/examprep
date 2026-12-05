@@ -1238,5 +1238,35 @@ with TestClient(app) as client:
         "achievement_level":"meeting","evidence":"Unauthorised assessment attempt."})
     check(wrong_subject.status_code == 403, "Student cannot submit teacher competency assessments")
 
+
+    # Personal study planner and linked-parent progress visibility.
+    study_task = client.post("/api/student/study-plan/tasks", headers=student_headers, json={
+        "title": "Revise algebraic expressions", "subject": "Mathematics",
+        "description": "Practise factorisation and simplify expressions.",
+        "target_date": date.today().isoformat(), "estimated_minutes": 45, "priority": "high"
+    })
+    check(study_task.status_code == 201, "Student can add a personal revision task")
+    study_task_id = study_task.json()["id"]
+    study_goal = client.put("/api/student/study-plan/goal", headers=student_headers,
+        json={"weekly_target_minutes": 420})
+    check(study_goal.status_code == 200 and study_goal.json()["weekly_target_minutes"] == 420,
+          "Student can set a weekly revision target")
+    study_plan = client.get("/api/student/study-plan", headers=student_headers)
+    check(study_plan.status_code == 200 and any(x["id"] == study_task_id for x in study_plan.json()["tasks"]),
+          "Student can view their revision schedule and goal")
+    study_complete = client.patch(f"/api/student/study-plan/tasks/{study_task_id}", headers=student_headers,
+        json={"status": "completed"})
+    check(study_complete.status_code == 200 and study_complete.json()["status"] == "completed",
+          "Student can mark a revision task complete")
+    parent_plan = client.get(f"/api/parent/students/{student_record['id']}/study-plan", headers=parent_headers)
+    check(parent_plan.status_code == 200 and any(x["id"] == study_task_id for x in parent_plan.json()["tasks"]),
+          "Linked parent can view learner revision progress")
+    other_student_edit = client.patch(f"/api/student/study-plan/tasks/{study_task_id}",
+        headers=headers(other_student_token), json={"status": "pending"})
+    check(other_student_edit.status_code == 404, "Another student cannot edit someone else's study task")
+    unlinked_parent_plan = client.get(f"/api/parent/students/{student_record['id']}/study-plan",
+        headers=headers(other_student_token))
+    check(unlinked_parent_plan.status_code == 403, "Student cannot access parent study-plan endpoint")
+
     print("\\nALL MANAGEMENT API TESTS PASSED")
 temp_dir.cleanup()
