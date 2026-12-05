@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], selectedAssignment: 0, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -141,7 +141,7 @@ function render() {
 
 function assignmentManager() {
   let html = '<form id="assignment-form" class="panel create-panel"><h3>Create an assignment</h3><label>Title<input name="title" required maxlength="200" placeholder="e.g. Algebra practice"></label><label>Instructions<textarea name="instructions" rows="3" placeholder="Explain what students should complete"></textarea></label><button class="primary">Publish assignment</button></form>';
-  html += state.assignments.map((item) => '<article class="panel"><div class="panel-head"><div><h3>' + esc(item.title) + '</h3><small class="muted">' + esc(item.submissions ?? 0) + ' submissions</small></div><button class="secondary" data-review="' + item.id + '">Review work</button></div>' + (state.selectedAssignment === item.id ? '<div class="submissions">' + (state.submissions.map((s) => '<div class="submission"><b>' + esc(s.student_name) + '</b><p>' + esc(s.response) + '</p><small class="muted">' + esc(s.submitted_at || "") + '</small><form class="grade-form" data-submission="' + s.id + '"><input name="score" type="number" min="0" max="100" value="' + esc(s.score ?? "") + '" placeholder="Score / 100" required><input name="feedback" value="' + esc(s.feedback || "") + '" placeholder="Feedback"><button class="secondary">Save grade</button></form></div>').join("") || '<p class="muted">No submissions yet.</p>') + '</div>' : '') + '</article>').join("");
+  html += state.assignments.map((item) => '<article class="panel"><div class="panel-head"><div><h3>' + esc(item.title) + '</h3><small class="muted">' + esc(item.submissions ?? 0) + ' submissions</small></div><button class="secondary" data-review="' + item.id + '">Review work</button></div>' + (state.selectedAssignment === item.id ? '<div class="submissions"><h4>Submitted files</h4>' + (state.assignmentFiles.map((file) => '<div class="file-card"><div class="file-info"><b>' + esc(file.original_name) + '</b><small>Uploaded by account #' + esc(file.uploader_id) + '</small></div><button class="secondary" data-download="' + file.id + '">Download</button></div>').join("") || '<p class="muted">No files attached.</p>') + (state.submissions.map((s) => '<div class="submission"><b>' + esc(s.student_name) + '</b><p>' + esc(s.response) + '</p><small class="muted">' + esc(s.submitted_at || "") + '</small><form class="grade-form" data-submission="' + s.id + '"><input name="score" type="number" min="0" max="100" value="' + esc(s.score ?? "") + '" placeholder="Score / 100" required><input name="feedback" value="' + esc(s.feedback || "") + '" placeholder="Feedback"><button class="secondary">Save grade</button></form></div>').join("") || '<p class="muted">No submissions yet.</p>') + '</div>' : '') + '</article>').join("");
   return html;
 }
 
@@ -185,7 +185,7 @@ async function bindActions() {
     catch(error) { state.error=error.message; render(); }
   });
   document.querySelectorAll("[data-review]").forEach((button) => button.addEventListener("click", async () => {
-    try { state.selectedAssignment=Number(button.dataset.review); state.submissions=await request("/api/teacher/assignments/" + state.selectedAssignment + "/submissions"); render(); }
+    try { state.selectedAssignment=Number(button.dataset.review); const results=await Promise.all([request("/api/teacher/assignments/" + state.selectedAssignment + "/submissions"), request("/api/files?purpose=assignment_attachment&assignment_id=" + state.selectedAssignment)]); state.submissions=results[0]; state.assignmentFiles=results[1]; render(); }
     catch(error) { state.error=error.message; render(); }
   }));
   document.querySelectorAll(".grade-form").forEach((form) => form.addEventListener("submit", async (event) => {
