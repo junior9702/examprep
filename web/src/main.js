@@ -225,7 +225,9 @@ function render() {
     html = practiceCentre();
   } else if (tab === "attendance" && ["teacher","administrator"].includes(user.role)) {
     html = attendanceWorkspace();
-  } else if (tab === "exams" && ["teacher","administrator"].includes(user.role)) {\n    html = examinationsWorkspace();\n  } else if (tab === "reports" && ["teacher","administrator"].includes(user.role)) {
+  } else if (tab === "exams" && ["teacher","administrator"].includes(user.role)) {
+    html = examinationsWorkspace();
+  } else if (tab === "reports" && ["teacher","administrator"].includes(user.role)) {
     html = classReportsWorkspace();
   } else if (tab === "parent" && user.role === "parent") {
     html = parentWorkspace();
