@@ -1118,11 +1118,11 @@ with TestClient(app) as client:
         school_class = models.SchoolClass(school_id=school.id, name="Grade 8", level="Grade 8", stream="A", academic_year="2026")
         db.add(school_class)
         db.flush()
-        db.add(models.SchoolEnrollment(class_id=school_class.id, student_id=student_record['id']))
+        db.add(models.SchoolEnrollment(class_id=school_class.id, student_id=student_record.id))
         db.add(models.TeacherClassAssignment(class_id=school_class.id, teacher_id=teacher_record.id, subject="Mathematics"))
         db.commit()
         communication_class_id = school_class.id
-        communication_student_id = student_record['id']
+        communication_student_id = student_record.id
         communication_teacher_id = teacher_record.id
 
     options = client.get("/api/parent/communication-options", headers=parent_headers)
