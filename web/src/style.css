@@ -10,3 +10,9 @@
 .quiz-result{margin-top:18px;border-left:4px solid #0f766e}
 .quiz-result h2{font-size:38px;margin:4px 0}
 @media(max-width:640px){.practice-picker{grid-template-columns:1fr}.practice-picker button{width:100%}}
+
+.course-admin-card{border-top:1px solid #e6edf0;padding:14px 0}
+.question-create-form{display:grid;gap:12px;padding:14px;background:#f7fafb;border-radius:12px;margin:12px 0 4px}
+.question-create-form h4{margin:0}
+.question-option-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(max-width:520px){.question-option-grid{grid-template-columns:1fr}}
