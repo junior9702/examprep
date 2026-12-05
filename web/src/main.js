@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -69,9 +69,9 @@ async function refresh() {
     const role = user.role;
     if (role === "student") {
       const [stats, assignments, materials, practiceCourses] = await Promise.all([
-        request("/api/student/dashboard"), request("/api/student/assignments"), request("/api/files?purpose=study_material"), request("/api/courses")
+        request("/api/student/dashboard"), request("/api/student/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/student/exams")
       ]);
-      Object.assign(state, { stats, assignments, materials, practiceCourses });
+      Object.assign(state, { stats, assignments, materials, practiceCourses, studentExams });
     } else if (role === "teacher") {
       const [stats, assignments, materials, courses, attendanceClasses] = await Promise.all([
         request("/api/teacher/dashboard"), request("/api/teacher/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/teacher/classes")
@@ -104,7 +104,7 @@ async function refresh() {
 
 function shell(content) {
   const nav = [["dashboard","Overview"]];
-  if (user.role === "student") nav.push(["learning","Learning centre"],["practice","Practice exams"]);
+  if (user.role === "student") nav.push(["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"]);
   if (user.role === "parent") nav.push(["parent","My children"]);
   if (user.role === "teacher") nav.push(["teaching","Teaching workspace"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"]);
   nav.push(["assignments","Assignments"],["materials","Study materials"]);
@@ -175,6 +175,20 @@ function reportCardWorkspace() {
     '<div class="report-signatures"><div>Class teacher signature</div><div>Parent / guardian signature</div><div>School stamp</div></div><p class="report-card-footnote">Status: ' + esc(card.approval?.status || 'not saved') + (card.term ? ' · ' + esc(card.term.name) : '') + '. Parent access is enabled only after administrator approval.</p></article>';
 }
 
+function examResultSlip(result, isParent = false) {
+  if (!result) return "";
+  return '<div class="panel exam-result-slip"><div class="panel-head"><div><p class="eyebrow">OFFICIAL EXAMINATION RESULT</p><h2>' + esc(result.school || "School") + '</h2><p class="muted">'+esc(result.exam.title)+' · '+esc(result.exam.academic_year)+'</p></div><span class="pill">Published</span></div>' +
+    '<div class="stats-grid">' + statCard("Learner", result.student.full_name) + statCard("Class position", result.class_position ? result.class_position + " / " + result.class_size : "—") + statCard("Total score", result.total_score + " / " + result.total_max_marks) + statCard("Overall percentage", result.percentage == null ? "—" : result.percentage + "%") + '</div>' +
+    '<h3>Subject performance</h3><div class="table-wrap"><table><thead><tr><th>Subject</th><th>Paper</th><th>Score</th><th>Maximum</th><th>Comment</th></tr></thead><tbody>' + result.subjects.map(subject => subject.papers.map(paper => '<tr><td>'+esc(subject.subject)+'</td><td>'+esc(paper.paper)+'</td><td>'+esc(paper.score)+'</td><td>'+esc(paper.max_marks)+'</td><td>'+esc(paper.comment || "—")+'</td></tr>').join("")).join("") + '</tbody></table></div>' +
+    '<div class="result-signatures"><span>Class teacher</span><span>Parent / guardian</span><span>School stamp</span></div><button class="primary" id="print-exam-result">Print / Save as PDF</button></div>';
+}
+
+function studentExamResultsWorkspace() {
+  let html = '<div class="section-heading"><div><h2>My examination results</h2><p>Published school examination results and your subject-by-subject performance.</p></div></div>';
+  html += state.studentExams.length ? state.studentExams.map(exam => '<div class="review-row"><div><b>'+esc(exam.title)+'</b><small>'+esc(exam.exam_type)+' · '+esc(exam.class_name)+' · '+esc(exam.academic_year)+'</small></div><button class="secondary" data-student-exam-result="'+exam.id+'">View result slip</button></div>').join("") : '<div class="empty">No examination results have been published for your class yet.</div>';
+  if (state.studentExamResult) html += examResultSlip(state.studentExamResult);
+  return html;
+}
 function examinationsWorkspace() {
   const classes = state.attendanceClasses || [];
   const classOptions = classes.map(item => '<option value="' + item.id + '"' + (state.examClassId === item.id ? ' selected' : '') + '>' + esc(item.school_name + ' · ' + item.name + (item.stream ? ' ' + item.stream : '') + ' · ' + item.academic_year) + '</option>').join('');
@@ -223,6 +237,8 @@ function render() {
     html = teachingWorkspace();
   } else if (tab === "practice" && user.role === "student") {
     html = practiceCentre();
+  } else if (tab === "exam-results" && user.role === "student") {
+    html = studentExamResultsWorkspace();
   } else if (tab === "attendance" && ["teacher","administrator"].includes(user.role)) {
     html = attendanceWorkspace();
   } else if (tab === "exams" && ["teacher","administrator"].includes(user.role)) {
@@ -288,6 +304,8 @@ function parentWorkspace() {
       (report.recent_attempts.length ? report.recent_attempts.map(item => '<div class="review-row"><div><b>' + esc(item.percentage) + '% score</b><small>' + esc(item.score) + ' / ' + esc(item.total) + ' questions · ' + esc(item.completed_at ? new Date(item.completed_at).toLocaleString() : '') + '</small></div></div>').join('') : '<p class="muted">No quiz attempts yet.</p>') +
       '<h4>Approved report cards</h4>' + ((state.parentReportCards || []).length ? state.parentReportCards.map(item => '<div class="review-row"><div><b>' + esc(item.academic_year) + ' report card</b><small>Approved ' + esc(item.approved_at ? new Date(item.approved_at).toLocaleDateString() : '') + '</small></div><button class="secondary" data-parent-report-card="' + item.id + '">View / print</button></div>').join('') : '<p class="muted">No approved report cards have been released yet.</p>') +
       '<h4>Approved term report cards</h4>' + ((state.parentTermReportCards || []).length ? state.parentTermReportCards.map(item => '<div class="review-row"><div><b>' + esc(item.term_name) + ' · ' + esc(item.academic_year) + '</b><small>Approved ' + esc(item.approved_at ? new Date(item.approved_at).toLocaleDateString() : '') + '</small></div><button class="secondary" data-parent-term-card="' + item.id + '">View / print</button></div>').join('') : '<p class="muted">No approved term report cards have been released yet.</p>') +
+            '<h4>Published examination results</h4>' + ((state.parentExams || []).length ? state.parentExams.map(item => '<div class="review-row"><div><b>' + esc(item.title) + '</b><small>' + esc(item.exam_type) + ' · ' + esc(item.class_name) + ' · ' + esc(item.academic_year) + '</small></div><button class="secondary" data-parent-exam-result="' + item.id + '">View result slip</button></div>').join('') : '<p class="muted">No published examination results are available yet.</p>') +
+      (state.parentExamResult ? examResultSlip(state.parentExamResult, true) : '') +
             '<h4>Attendance history</h4><p class="tiny muted">' + present + ' present or late · ' + attendance.filter(item => item.status === 'absent').length + ' absent · ' + attendance.filter(item => item.status === 'excused').length + ' excused</p>' +
       (attendance.length ? attendance.map(item => '<div class="review-row"><div><b>' + esc(item.attendance_date) + ' · ' + esc(item.status) + '</b><small>' + esc(item.school_name) + ' · ' + esc(item.class_name) + (item.stream ? ' ' + esc(item.stream) : '') + (item.note ? ' · ' + esc(item.note) : '') + '</small></div></div>').join('') : '<p class="muted">No attendance records have been recorded yet.</p>') +
       '</div>';
@@ -482,16 +500,26 @@ async function bindActions() {
   document.querySelectorAll("[data-parent-student]").forEach(button => button.addEventListener("click", async () => {
     try {
       state.parentStudentId = Number(button.dataset.parentStudent);
-      const [performance, attendance, reportCards, termReportCards] = await Promise.all([
+      const [performance, attendance, reportCards, termReportCards, parentExams] = await Promise.all([
         request("/api/parent/students/" + state.parentStudentId + "/performance"),
         request("/api/parent/students/" + state.parentStudentId + "/attendance"),
         request("/api/parent/students/" + state.parentStudentId + "/report-cards"),
-        request("/api/parent/students/" + state.parentStudentId + "/term-report-cards")
+        request("/api/parent/students/" + state.parentStudentId + "/term-report-cards"),\n        request("/api/parent/students/" + state.parentStudentId + "/exams")
       ]);
-      state.parentPerformance = performance; state.parentAttendance = attendance; state.parentReportCards = reportCards; state.parentTermReportCards = termReportCards;
+      state.parentPerformance = performance; state.parentAttendance = attendance; state.parentReportCards = reportCards; state.parentTermReportCards = termReportCards; state.parentExams = parentExams; state.parentExamResult = null;
       tab = "parent"; render();
     } catch (error) { state.error = error.message; render(); }
   }));
+  document.querySelectorAll("[data-student-exam-result]").forEach(button => button.addEventListener("click", async () => {
+    try { state.studentExamResult = await request("/api/student/exams/" + button.dataset.studentExamResult + "/result"); tab = "exam-results"; render(); }
+    catch(error) { state.error = error.message; render(); }
+  }));
+  document.querySelectorAll("[data-parent-exam-result]").forEach(button => button.addEventListener("click", async () => {
+    try { state.parentExamResult = await request("/api/parent/students/" + state.parentStudentId + "/exams/" + button.dataset.parentExamResult + "/result"); tab = "parent"; render(); }
+    catch(error) { state.error = error.message; render(); }
+  }));
+  const printExamResult = document.querySelector("#print-exam-result");
+  if (printExamResult) printExamResult.addEventListener("click", () => window.print());
   const loadExams = document.querySelector("#load-exams");
   if (loadExams) loadExams.addEventListener("click", async () => {
     const classId = Number(document.querySelector("#exam-class").value);
