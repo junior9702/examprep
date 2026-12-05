@@ -1204,5 +1204,39 @@ with TestClient(app) as client:
     check(events.status_code == 200 and any(x["event_type"] == "assigned" for x in events.json()),
           "Safeguarding case keeps an assignment audit history")
 
+
+    # CBC outcomes and learner evidence portfolio.
+    with SessionLocal() as db:
+        communication_school_id = db.get(models.SchoolClass, communication_class_id).school_id
+    outcome_response = client.post(f"/api/admin/schools/{communication_school_id}/competencies",
+        headers=admin_headers, json={"class_level":"Grade 8","learning_area":"Mathematics",
+        "strand":"Numbers","sub_strand":"Fractions",
+        "outcome":"Represent and compare fractions using visual models."})
+    check(outcome_response.status_code == 201, "Administrator creates a school CBC learning outcome")
+    competency_id = outcome_response.json()["id"]
+    teacher_outcomes = client.get(f"/api/teacher/classes/{communication_class_id}/competencies", headers=teacher_headers)
+    check(teacher_outcomes.status_code == 200 and any(x["id"] == competency_id for x in teacher_outcomes.json()),
+          "Assigned teacher sees CBC outcomes for the class level")
+    assessment_response = client.post(
+        f"/api/teacher/classes/{communication_class_id}/competencies/{competency_id}/assessments",
+        headers=teacher_headers, json={"student_id":communication_student_id,
+        "achievement_level":"meeting","evidence":"Learner correctly represented equivalent fractions with diagrams.",
+        "assessed_on":"2026-12-05"})
+    check(assessment_response.status_code == 201, "Assigned teacher records competency evidence for an enrolled learner")
+    student_portfolio = client.get("/api/student/competencies", headers=student_headers)
+    check(student_portfolio.status_code == 200 and any(x["outcome_id"] == competency_id for x in student_portfolio.json()),
+          "Student can view their own CBC portfolio")
+    parent_portfolio = client.get(f"/api/parent/students/{communication_student_id}/competencies", headers=parent_headers)
+    check(parent_portfolio.status_code == 200 and any(x["outcome_id"] == competency_id for x in parent_portfolio.json()),
+          "Linked parent can view learner CBC portfolio")
+    unrelated_parent_portfolio = client.get(f"/api/parent/students/{communication_student_id}/competencies", headers=headers(other_student_token))
+    check(unrelated_parent_portfolio.status_code == 403 or unrelated_parent_portfolio.status_code == 404,
+          "Unlinked account cannot view learner CBC portfolio")
+    wrong_subject = client.post(
+        f"/api/teacher/classes/{communication_class_id}/competencies/{competency_id}/assessments",
+        headers=headers(other_student_token), json={"student_id":communication_student_id,
+        "achievement_level":"meeting","evidence":"Unauthorised assessment attempt."})
+    check(wrong_subject.status_code == 403, "Student cannot submit teacher competency assessments")
+
     print("\\nALL MANAGEMENT API TESTS PASSED")
 temp_dir.cleanup()
