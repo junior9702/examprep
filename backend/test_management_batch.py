@@ -464,6 +464,14 @@ with TestClient(app) as client:
     )
     check(approve_paper.status_code == 200 and approve_paper.json()["status"] == "approved",
           "Administrator moderates and approves submitted exam marks")
+    hidden_student_exams = client.get("/api/student/exams", headers=student_headers)
+    hidden_parent_exams = client.get(f"/api/parent/students/{student_record['id']}/exams", headers=parent_headers)
+    hidden_student_result = client.get(f"/api/student/exams/{exam_id}/result", headers=student_headers)
+    check(hidden_student_exams.status_code == 200 and hidden_student_exams.json() == []
+          and hidden_parent_exams.status_code == 200 and hidden_parent_exams.json() == []
+          and hidden_student_result.status_code == 404,
+          "Students and parents cannot see moderated but unpublished exam results")
+
     publish_exam = client.patch(f"/api/admin/exams/{exam_id}/publish",headers=admin_headers)
     check(publish_exam.status_code == 200 and publish_exam.json()["status"] == "published",
           "Administrator publishes examination results after approval")
@@ -473,6 +481,20 @@ with TestClient(app) as client:
     check(exam_results.status_code == 200 and exam_results.json()["results"][0]["percentage"] == 84
           and exam_results.json()["results"][0]["rank"] == 1,
           "Exam results calculate learner totals and class ranking")
+    student_exams = client.get("/api/student/exams", headers=student_headers)
+    student_result = client.get(f"/api/student/exams/{exam_id}/result", headers=student_headers)
+    parent_exams = client.get(f"/api/parent/students/{student_record['id']}/exams", headers=parent_headers)
+    parent_result = client.get(f"/api/parent/students/{student_record['id']}/exams/{exam_id}/result", headers=parent_headers)
+    check(student_exams.status_code == 200 and student_exams.json()[0]["id"] == exam_id
+          and student_result.status_code == 200 and student_result.json()["percentage"] == 84
+          and student_result.json()["class_position"] == 1,
+          "Student sees own published result slip and class position")
+    check(parent_exams.status_code == 200 and parent_exams.json()[0]["id"] == exam_id
+          and parent_result.status_code == 200 and parent_result.json()["student"]["id"] == student_record["id"],
+          "Linked parent sees published child result slip")
+    denied_parent_result = client.get(f"/api/parent/students/{teacher_id}/exams/{exam_id}/result", headers=parent_headers)
+    check(denied_parent_result.status_code == 404, "Parent cannot access examination results for an unlinked learner")
+
     locked_mark = client.post(
         f"/api/exam-papers/{paper_id}/marks/{student_record['id']}",
         headers=teacher_headers,json={"score":90}
