@@ -172,3 +172,22 @@
 .cbc-outcome-form{display:grid;gap:12px;padding:14px 0;border-bottom:1px solid var(--line,#e5eaef)}
 .cbc-outcome-form textarea,#cbc-assessment-form textarea{min-height:96px;resize:vertical}
 #cbc-assessment-form{display:grid;gap:13px}
+
+
+.study-progress-panel{margin-bottom:18px}
+.study-task{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:16px 0;border-bottom:1px solid var(--border,#e7edf0)}
+.study-task:last-child{border-bottom:0}
+.study-task-main{min-width:0;flex:1}
+.study-task-main h4{margin:9px 0 5px}
+.study-task-main p{margin:0 0 8px;color:var(--muted,#71808a);white-space:pre-wrap;overflow-wrap:anywhere}
+.study-task-main small{color:var(--muted,#71808a)}
+.study-task-meta,.study-task-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.study-task-actions{justify-content:flex-end}
+.study-task.is-complete .study-task-main h4{text-decoration:line-through;opacity:.7}
+.priority-high{background:#fff1e8;color:#9a4b1b}
+.priority-low{background:#eef5f1;color:#416c54}
+.pill.overdue{background:#fff0f0;color:#a33333}
+.inline-form{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-top:16px}
+.inline-form label{max-width:240px}
+.text-button{border:0;background:transparent;color:var(--muted,#71808a);padding:8px;cursor:pointer}
+@media(max-width:650px){.study-task{display:block}.study-task-actions{justify-content:flex-start;margin-top:12px}.inline-form label{max-width:none;width:100%}}
