@@ -450,7 +450,7 @@ async function bindActions() {
   document.querySelectorAll("[data-parent-student]").forEach(button => button.addEventListener("click", async () => {
     try {
       state.parentStudentId = Number(button.dataset.parentStudent);
-      const [performance, attendance, reportCards] = await Promise.all([
+      const [performance, attendance, reportCards, termReportCards] = await Promise.all([
         request("/api/parent/students/" + state.parentStudentId + "/performance"),
         request("/api/parent/students/" + state.parentStudentId + "/attendance"),
         request("/api/parent/students/" + state.parentStudentId + "/report-cards"),
@@ -488,6 +488,7 @@ async function bindActions() {
   document.querySelectorAll("[data-report-card]").forEach(button => button.addEventListener("click", async () => {
     try {
       state.reportCard = await request("/api/classes/" + button.dataset.reportClass + "/students/" + button.dataset.reportCard + "/report-card");
+      state.isTermReportCard = false;
       state.reportClassId = Number(button.dataset.reportClass);
       state.reportCardComment = state.reportCard.teacher_comment || "";
       render();
@@ -519,6 +520,7 @@ async function bindActions() {
     const record = state.adminReportCards.find(item => item.id === Number(button.dataset.reviewReportCard));
     if (!record) return;
     state.reportCard = { ...record.snapshot, teacher_comment: record.teacher_comment, approval: { status: record.status, approved_at: record.approved_at }, record_id: record.id };
+    state.isTermReportCard = false;
     render();
   }));
   const approveOpen = document.querySelector("#approve-open-report-card");
@@ -528,7 +530,7 @@ async function bindActions() {
       state.reportCard.approval = {status:"approved"}; state.message = "Term report card approved."; render();
     } catch (error) { state.error = error.message; render(); }
   });
-  if (approveOpen) approveOpen.addEventListener("click", async () => {
+  if (approveOpen && !state.isTermReportCard) approveOpen.addEventListener("click", async () => {
     try {
       await request("/api/admin/report-cards/" + state.reportCard.record_id + "/approve", { method: "PATCH" });
       state.adminReportCards = await request("/api/admin/classes/" + state.reportClassId + "/report-cards");
@@ -549,6 +551,7 @@ async function bindActions() {
     const record = state.parentReportCards.find(item => item.id === Number(button.dataset.parentReportCard));
     if (!record) return;
     state.reportCard = { ...record.snapshot, teacher_comment: record.teacher_comment, approval: { status: record.status, approved_at: record.approved_at } };
+    state.isTermReportCard = false;
     tab = "parent"; render();
   }));
   document.querySelectorAll("[data-create-term-card]").forEach(button => button.addEventListener("click", async () => {
