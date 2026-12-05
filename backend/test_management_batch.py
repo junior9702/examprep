@@ -416,6 +416,71 @@ with TestClient(app) as client:
     )
     check(teacher_assignment.status_code == 201, "Administrator assigns a teacher to a class subject")
 
+    exam_create = client.post(
+        f"/api/admin/classes/{class_id}/exams", headers=admin_headers,
+        json={"title":"Term 1 Assessment","exam_type":"midterm",
+              "start_date":"2026-02-09","end_date":"2026-02-13"}
+    )
+    check(exam_create.status_code == 201 and exam_create.json()["status"] == "draft",
+          "Administrator creates a class examination")
+    exam_id = exam_create.json()["id"]
+    exam_paper = client.post(
+        f"/api/exams/{exam_id}/papers", headers=teacher_headers,
+        json={"subject":"Mathematics","paper_name":"Paper 1","exam_date":"2026-02-10",
+              "start_time":"09:00","end_time":"11:00","venue":"Room 1",
+              "max_marks":100,"teacher_id":teacher_id}
+    )
+    check(exam_paper.status_code == 201, "Assigned teacher schedules a subject paper")
+    paper_id = exam_paper.json()["id"]
+    overlap_paper = client.post(
+        f"/api/exams/{exam_id}/papers", headers=teacher_headers,
+        json={"subject":"Mathematics","paper_name":"Paper 2","exam_date":"2026-02-10",
+              "start_time":"10:30","end_time":"12:00","venue":"Room 2",
+              "max_marks":100,"teacher_id":teacher_id}
+    )
+    check(overlap_paper.status_code == 409, "Overlapping class exam papers are rejected")
+    invalid_paper = client.post(
+        f"/api/exams/{exam_id}/papers", headers=teacher_headers,
+        json={"subject":"Mathematics","paper_name":"Paper 3","exam_date":"2026-02-20",
+              "start_time":"09:00","end_time":"11:00","max_marks":100,"teacher_id":teacher_id}
+    )
+    check(invalid_paper.status_code == 422, "Paper dates outside the exam window are rejected")
+    mark = client.post(
+        f"/api/exam-papers/{paper_id}/marks/{student_record['id']}",
+        headers=teacher_headers, json={"score":84,"teacher_comment":"Good work"}
+    )
+    check(mark.status_code == 200 and mark.json()["score"] == 84,
+          "Assigned teacher enters a learner's exam mark")
+    excessive_mark = client.post(
+        f"/api/exam-papers/{paper_id}/marks/{student_record['id']}",
+        headers=teacher_headers, json={"score":101}
+    )
+    check(excessive_mark.status_code == 422, "Marks above the paper maximum are rejected")
+    incomplete_submit = client.post(f"/api/exam-papers/{paper_id}/submit",headers=teacher_headers)
+    check(incomplete_submit.status_code == 200,
+          "Teacher submits marks after every enrolled learner has a mark")
+    approve_paper = client.patch(
+        f"/api/admin/exam-papers/{paper_id}/approve", headers=admin_headers
+    )
+    check(approve_paper.status_code == 200 and approve_paper.json()["status"] == "approved",
+          "Administrator moderates and approves submitted exam marks")
+    publish_exam = client.patch(f"/api/admin/exams/{exam_id}/publish",headers=admin_headers)
+    check(publish_exam.status_code == 200 and publish_exam.json()["status"] == "published",
+          "Administrator publishes examination results after approval")
+    exam_results = client.get(
+        f"/api/classes/{class_id}/exams/{exam_id}/results",headers=teacher_headers
+    )
+    check(exam_results.status_code == 200 and exam_results.json()["results"][0]["percentage"] == 84
+          and exam_results.json()["results"][0]["rank"] == 1,
+          "Exam results calculate learner totals and class ranking")
+    locked_mark = client.post(
+        f"/api/exam-papers/{paper_id}/marks/{student_record['id']}",
+        headers=teacher_headers,json={"score":90}
+    )
+    check(locked_mark.status_code == 409, "Approved exam marks cannot be silently changed")
+    denied_exam_list = client.get(f"/api/classes/{class_id}/exams",headers=student_headers)
+    check(denied_exam_list.status_code == 403, "Students cannot access staff exam management")
+
     class_terms = client.get(f"/api/classes/{class_id}/terms", headers=teacher_headers)
     check(class_terms.status_code == 200 and class_terms.json()[0]["id"] == term_id,
           "Assigned teacher can retrieve the class academic calendar")
