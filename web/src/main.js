@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -142,10 +142,16 @@ function render() {
   } else if (tab === "people") {
     html = '<div class="section-heading"><h2>Users & courses</h2><p>Assign staff roles and manage learning courses.</p></div><div class="panel"><h3>User accounts</h3>' +
       state.users.map((account) => '<div class="user-row"><div><b>' + esc(account.full_name) + '</b><small>' + esc(account.email) + ' · ' + esc(account.role) + '</small></div><select data-role-user="' + account.id + '"><option value="student" ' + (account.role==="student"?"selected":"") + '>Student</option><option value="teacher" ' + (account.role==="teacher"?"selected":"") + '>Teacher</option><option value="parent" ' + (account.role==="parent"?"selected":"") + '>Parent</option><option value="administrator" ' + (account.role==="administrator"?"selected":"") + '>Administrator</option></select></div>').join("") +
-      '</div><form id="course-form" class="panel create-panel"><h3>Create a course</h3><label>Category<input name="category" required placeholder="e.g. KCSE"></label><label>Subject<input name="subject" required placeholder="e.g. Mathematics"></label><label>Course title<input name="title" required></label><label>Description<textarea name="description" rows="2"></textarea></label><label>Level<input name="level" value="General"></label><button class="primary">Create course</button></form><div class="panel"><h3>Courses</h3>' + state.courses.map((c) => '<div class="course-admin-card"><div class="user-row"><div><b>' + esc(c.title) + '</b><small>' + esc(c.category) + ' · ' + esc(c.subject) + '</small></div>' + (c.is_published ? '<span class="pill">Published</span>' : '<button class="secondary" data-publish-course="' + c.id + '">Publish course first</button>') + '</div>' + (c.is_published ? '<form class="question-create-form" data-course-question="' + c.id + '"><h4>Add an exam question</h4><label>Question<textarea name="prompt" rows="2" required></textarea></label><div class="question-option-grid"><label>Option A<input name="option_a" required></label><label>Option B<input name="option_b" required></label><label>Option C<input name="option_c" required></label><label>Option D<input name="option_d" required></label></div><div class="question-option-grid"><label>Correct answer<select name="answer"><option>A</option><option>B</option><option>C</option><option>D</option></select></label><label>Difficulty<select name="difficulty"><option>easy</option><option selected>medium</option><option>hard</option></select></label></div><label>Explanation<textarea name="explanation" rows="2" placeholder="Explain why the answer is correct"></textarea></label><button class="primary">Add and publish question</button></form><form class="lesson-create-form" data-course-lesson="' + c.id + '"><h4>Add a learning lesson</h4><label>Lesson title<input name="title" required maxlength="200"></label><div class="question-option-grid"><label>Content type<select name="lesson_type"><option value="notes">Lesson notes</option><option value="video">Video link</option><option value="document">Document link</option></select></label><label>Order<input name="position" type="number" min="0" value="0"></label></div><label>Lesson content / instructions<textarea name="body" rows="4" placeholder="Write lesson notes, examples and key points"></textarea></label><label>Media URL (optional)<input name="media_url" type="url" placeholder="https://..."></label><button class="primary">Create and publish lesson</button></form>' : '<p class="muted small-text">Publish this course before adding student questions or lessons.</p>') + '</div>').join("") + '</div>';
+      '</div><form id="course-form" class="panel create-panel"><h3>Create a course</h3><label>Category<input name="category" required placeholder="e.g. KCSE"></label><label>Subject<input name="subject" required placeholder="e.g. Mathematics"></label><label>Course title<input name="title" required></label><label>Description<textarea name="description" rows="2"></textarea></label><label>Level<input name="level" value="General"></label><button class="primary">Create course</button></form><div class="panel"><h3>Courses</h3>' + state.courses.map((c) => '<div class="course-admin-card"><div class="user-row"><div><b>' + esc(c.title) + '</b><small>' + esc(c.category) + ' · ' + esc(c.subject) + '</small></div>' + (c.is_published ? '<span class="pill">Published</span><button class="secondary" data-review-course="' + c.id + '">Review teacher drafts</button>' : '<button class="secondary" data-publish-course="' + c.id + '">Publish course first</button>') + '</div>' + (c.is_published ? '<form class="question-create-form" data-course-question="' + c.id + '"><h4>Add an exam question</h4><label>Question<textarea name="prompt" rows="2" required></textarea></label><div class="question-option-grid"><label>Option A<input name="option_a" required></label><label>Option B<input name="option_b" required></label><label>Option C<input name="option_c" required></label><label>Option D<input name="option_d" required></label></div><div class="question-option-grid"><label>Correct answer<select name="answer"><option>A</option><option>B</option><option>C</option><option>D</option></select></label><label>Difficulty<select name="difficulty"><option>easy</option><option selected>medium</option><option>hard</option></select></label></div><label>Explanation<textarea name="explanation" rows="2" placeholder="Explain why the answer is correct"></textarea></label><button class="primary">Add and publish question</button></form><form class="lesson-create-form" data-course-lesson="' + c.id + '"><h4>Add a learning lesson</h4><label>Lesson title<input name="title" required maxlength="200"></label><div class="question-option-grid"><label>Content type<select name="lesson_type"><option value="notes">Lesson notes</option><option value="video">Video link</option><option value="document">Document link</option></select></label><label>Order<input name="position" type="number" min="0" value="0"></label></div><label>Lesson content / instructions<textarea name="body" rows="4" placeholder="Write lesson notes, examples and key points"></textarea></label><label>Media URL (optional)<input name="media_url" type="url" placeholder="https://..."></label><button class="primary">Create and publish lesson</button></form>' : '<p class="muted small-text">Publish this course before adding student questions or lessons.</p>') + '</div>').join("") + '</div>';
+  }
+  if (tab === "people" && state.contentReview) {
+    const review = state.contentReview;
+    html += '<div class="panel review-panel"><div class="panel-head"><div><p class="eyebrow">CONTENT MODERATION</p><h3>Draft review · ' + esc(review.course_title || "Course") + '</h3></div><button class="secondary" id="close-content-review">Close</button></div><h4>Lesson drafts (' + review.lessons.length + ')</h4>' + (review.lessons.map(item => '<div class="review-row"><div><b>' + esc(item.title) + '</b><small>' + esc(item.lesson_type) + ' · order ' + esc(item.position) + '</small></div><button class="primary" data-publish-draft-lesson="' + item.id + '">Publish lesson</button></div>').join("") || '<p class="muted">No lesson drafts waiting.</p>') + '<h4>Question drafts (' + review.questions.length + ')</h4>' + (review.questions.map(item => '<div class="review-row"><div><b>' + esc(item.prompt) + '</b><small>' + esc(item.difficulty) + '</small></div><button class="primary" data-publish-draft-question="' + item.id + '">Publish question</button></div>').join("") || '<p class="muted">No question drafts waiting.</p>') + '</div>';
   }
   shell(html);
   bindActions();
+  const closeReview = document.querySelector("#close-content-review");
+  if (closeReview) closeReview.addEventListener("click", () => { state.contentReview = null; render(); });
 }
 
 function teachingWorkspace() {
@@ -305,6 +311,31 @@ async function bindActions() {
       state.message="Course created."; await refresh(); tab="people"; render();
     } catch(error) { state.error=error.message; render(); }
   });
+  document.querySelectorAll("[data-review-course]").forEach((button) => button.addEventListener("click", async () => {
+    try {
+      state.contentReview = await request("/api/admin/courses/" + button.dataset.reviewCourse + "/review");
+      state.contentReview.course_title = state.courses.find(c => c.id === Number(button.dataset.reviewCourse))?.title || "Course";
+      render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
+  document.querySelectorAll("[data-publish-draft-lesson]").forEach((button) => button.addEventListener("click", async () => {
+    try {
+      await request("/api/admin/lessons/" + button.dataset.publishDraftLesson + "/publish", { method:"PATCH" });
+      state.message = "Lesson published for students.";
+      const courseId = state.contentReview?.course_id;
+      state.contentReview = courseId ? await request("/api/admin/courses/" + courseId + "/review") : null;
+      await refresh(); render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
+  document.querySelectorAll("[data-publish-draft-question]").forEach((button) => button.addEventListener("click", async () => {
+    try {
+      await request("/api/admin/questions/" + button.dataset.publishDraftQuestion + "/publish", { method:"PATCH" });
+      state.message = "Question published for students.";
+      const courseId = state.contentReview?.course_id;
+      state.contentReview = courseId ? await request("/api/admin/courses/" + courseId + "/review") : null;
+      await refresh(); render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
   document.querySelectorAll("[data-publish-course]").forEach((button) => button.addEventListener("click", async () => {
     try { await request("/api/admin/courses/" + button.dataset.publishCourse + "/publish", { method:"PATCH" }); state.message="Course published."; await refresh(); tab="people"; render(); }
     catch(error) { state.error=error.message; render(); }
