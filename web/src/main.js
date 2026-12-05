@@ -879,7 +879,25 @@ async function bindActions() {
   const replyForm = document.querySelector("#communication-reply-form");
   if (replyForm) replyForm.addEventListener("submit", async event => { event.preventDefault(); const body = new FormData(replyForm).get("body"); try { await request("/api/communication/threads/"+state.selectedCommunicationThread+"/messages", {method:"POST",body:JSON.stringify({body})}); state.communicationMessages = await request("/api/communication/threads/"+state.selectedCommunicationThread+"/messages"); state.communicationThreads = await request("/api/communication/threads"); render(); } catch(error) { state.error = error.message; render(); } });
   document.querySelectorAll("[data-toggle-communication]").forEach(button => button.addEventListener("click", async () => { try { await request("/api/admin/communication/threads/"+button.dataset.toggleCommunication+"/status?status="+button.dataset.status, {method:"PATCH"}); state.communicationThreads = await request("/api/communication/threads"); render(); } catch(error) { state.error = error.message; render(); } }));
-  const wellbeingForm = document.querySelector("#wellbeing-report-form");
+    document.querySelectorAll(".cbc-outcome-form").forEach(form => form.addEventListener("submit", async event => {
+    event.preventDefault(); const d=new FormData(form), schoolId=Number(form.dataset.cbcSchool);
+    try { await request("/api/admin/schools/"+schoolId+"/competencies",{method:"POST",body:JSON.stringify({class_level:d.get("class_level"),learning_area:d.get("learning_area"),strand:d.get("strand"),sub_strand:d.get("sub_strand"),outcome:d.get("outcome")})}); state.cbcOutcomesBySchool[schoolId]=await request("/api/admin/schools/"+schoolId+"/competencies"); state.message="CBC learning outcome added."; render(); }
+    catch(error) { state.error=error.message; render(); }
+  }));
+  const loadCbc=document.querySelector("#load-cbc-class");
+  if(loadCbc) loadCbc.addEventListener("click",async()=>{
+    const selected=Number(document.querySelector("#cbc-class")?.value||0);
+    if(!selected){state.error="Choose a class first.";render();return;}
+    try { state.cbcClassId=selected; const [cbcOutcomes,cbcRoster,cbcAssessments]=await Promise.all([request("/api/teacher/classes/"+selected+"/competencies"),request("/api/classes/"+selected+"/students"),request("/api/teacher/classes/"+selected+"/competency-assessments")]); Object.assign(state,{cbcOutcomes,cbcRoster,cbcAssessments}); render(); }
+    catch(error) { state.error=error.message; render(); }
+  });
+  const cbcAssessmentForm=document.querySelector("#cbc-assessment-form");
+  if(cbcAssessmentForm) cbcAssessmentForm.addEventListener("submit",async event=>{
+    event.preventDefault(); const d=new FormData(cbcAssessmentForm);
+    try { await request("/api/teacher/classes/"+state.cbcClassId+"/competencies/"+Number(d.get("outcome_id"))+"/assessments",{method:"POST",body:JSON.stringify({student_id:Number(d.get("student_id")),achievement_level:d.get("achievement_level"),evidence:d.get("evidence"),assessed_on:d.get("assessed_on")||null})}); state.cbcAssessments=await request("/api/teacher/classes/"+state.cbcClassId+"/competency-assessments"); state.message="CBC learner evidence saved."; render(); }
+    catch(error) { state.error=error.message; render(); }
+  });
+const wellbeingForm = document.querySelector("#wellbeing-report-form");
   if (wellbeingForm) wellbeingForm.addEventListener("submit", async event => { event.preventDefault(); const d = new FormData(wellbeingForm); try { await request("/api/wellbeing/reports", {method:"POST",body:JSON.stringify({student_id:d.get("student_id")?Number(d.get("student_id")):null,category:d.get("category"),urgency:d.get("urgency"),description:d.get("description")})}); state.myWellbeingReports = await request("/api/wellbeing/my-reports"); state.message = "Your confidential report was submitted."; render(); } catch(error) { state.error = error.message; render(); } });
   document.querySelectorAll("[data-open-wellbeing]").forEach(button => button.addEventListener("click", async () => { try { state.selectedWellbeingCase = Number(button.dataset.openWellbeing); state.wellbeingDetail = await request("/api/wellbeing/cases/"+state.selectedWellbeingCase); render(); } catch(error) { state.error = error.message; render(); } }));
   document.querySelectorAll("[data-clear-wellbeing]").forEach(button => button.addEventListener("click", () => { state.wellbeingDetail = null; render(); }));
