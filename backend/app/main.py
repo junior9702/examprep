@@ -320,3 +320,7 @@ app.include_router(storage_router)
 
 from .communication import router as communication_router
 app.include_router(communication_router)
+
+
+from .wellbeing import router as wellbeing_router
+app.include_router(wellbeing_router)
