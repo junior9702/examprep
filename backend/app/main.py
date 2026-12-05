@@ -119,6 +119,19 @@ def list_questions(course_id: int, limit: int = 30, db: Session = Depends(get_db
     rows = db.scalars(select(models.Question).where(models.Question.course_id == course_id, models.Question.is_published.is_(True)).limit(min(max(limit, 1), 100))).all()
     return [{"id": q.id, "prompt": q.prompt, "options": {"A": q.option_a, "B": q.option_b, "C": q.option_c, "D": q.option_d}, "difficulty": q.difficulty} for q in rows]
 
+@app.patch("/api/admin/questions/{question_id}/publish")
+def publish_question(question_id: int, db: Session = Depends(get_db), user: models.User = Depends(require_roles("administrator", "teacher"))):
+    question = db.get(models.Question, question_id)
+    if not question:
+        raise HTTPException(404, "Question not found")
+    course = db.get(models.Course, question.course_id)
+    if not course or not course.is_published:
+        raise HTTPException(400, "Publish the course before publishing its questions")
+    question.is_published = True
+    db.commit()
+    return {"question_id": question.id, "published": True}
+
+
 @app.post("/api/quizzes/submit")
 def submit_quiz(data: schemas.QuizSubmit, db: Session = Depends(get_db), user: models.User = Depends(require_roles("student"))):
     if not data.answers:
