@@ -6,7 +6,6 @@ from pathlib import Path
 from urllib.parse import quote
 
 import httpx
-import jwt
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
@@ -16,7 +15,7 @@ from sqlalchemy.orm import Session
 from . import models
 from .config import settings
 from .database import get_db
-from .security import ALGORITHM
+from .security import decode_access_token
 
 router = APIRouter(tags=["files"])
 bearer = HTTPBearer(auto_error=False)
@@ -37,7 +36,7 @@ def current_user(
     if not credentials:
         raise HTTPException(401, "Authentication required")
     try:
-        payload = jwt.decode(credentials.credentials, settings.jwt_secret, algorithms=[ALGORITHM])
+        payload = decode_access_token(credentials.credentials)
         user_id = int(payload["sub"])
     except Exception:
         raise HTTPException(401, "Invalid or expired access token")
