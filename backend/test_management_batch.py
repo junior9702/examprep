@@ -1,5 +1,6 @@
 ﻿import os
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 temp_dir = tempfile.TemporaryDirectory()
@@ -605,6 +606,77 @@ with TestClient(app) as client:
         headers=parent_headers
     )
     check(denied_parent_card.status_code == 404, "Parent cannot view report card for an unlinked learner")
+
+    # Term report cards are separate, date-scoped records with their own approval workflow.
+    with SessionLocal() as db:
+        db.add(models.QuizAttempt(
+            student_id=student_record["id"], course_id=course_id, score=1, total=1,
+            answers_json="{}", completed_at=datetime(2026, 2, 10, 10, 0, tzinfo=timezone.utc)
+        ))
+        db.add(models.AttendanceRecord(
+            class_id=class_id, student_id=student_record["id"],
+            attendance_date="2026-02-10", status="present", note="Term attendance",
+            recorded_by=teacher_id
+        ))
+        db.commit()
+    client.patch(f"/api/admin/terms/{term_id}/status", headers=admin_headers,
+                 json={"status":"closed"})
+    term_draft = client.post(
+        f"/api/classes/{class_id}/terms/{term_id}/students/{student_record['id']}/report-card/draft",
+        headers=teacher_headers,
+        json={"teacher_comment":"Strong progress this term."}
+    )
+    check(term_draft.status_code == 200
+          and term_draft.json()["term_name"] == "Term 1"
+          and term_draft.json()["snapshot"]["summary"]["quiz_attempts"] == 1
+          and term_draft.json()["snapshot"]["summary"]["attendance_sessions"] == 1,
+          "Teacher submits a separate term card using only term-dated results")
+    term_queue = client.get(
+        f"/api/admin/classes/{class_id}/terms/{term_id}/report-cards",
+        headers=admin_headers
+    )
+    check(term_queue.status_code == 200 and len(term_queue.json()) == 1
+          and term_queue.json()[0]["status"] == "draft",
+          "Administrator reviews term report-card drafts")
+    parent_term_cards_before = client.get(
+        f"/api/parent/students/{student_record['id']}/term-report-cards",
+        headers=parent_headers
+    )
+    check(parent_term_cards_before.status_code == 200 and parent_term_cards_before.json() == [],
+          "Parent cannot see an unapproved term report card")
+    term_approval = client.patch(
+        f"/api/admin/term-report-cards/{term_draft.json()['id']}/approve",
+        headers=admin_headers
+    )
+    check(term_approval.status_code == 200 and term_approval.json()["status"] == "approved",
+          "Administrator approves a term report card")
+    parent_term_cards_after = client.get(
+        f"/api/parent/students/{student_record['id']}/term-report-cards",
+        headers=parent_headers
+    )
+    check(parent_term_cards_after.status_code == 200 and len(parent_term_cards_after.json()) == 1
+          and parent_term_cards_after.json()[0]["term_name"] == "Term 1",
+          "Linked parent sees the approved term report card")
+    parent_term_card = client.get(
+        f"/api/parent/students/{student_record['id']}/term-report-cards/{term_draft.json()['id']}",
+        headers=parent_headers
+    )
+    check(parent_term_card.status_code == 200
+          and parent_term_card.json()["term"]["name"] == "Term 1"
+          and parent_term_card.json()["teacher_comment"] == "Strong progress this term.",
+          "Parent can open the approved term card for their linked learner")
+    locked_term_card = client.post(
+        f"/api/classes/{class_id}/terms/{term_id}/students/{student_record['id']}/report-card/draft",
+        headers=teacher_headers, json={"teacher_comment":"Edited after approval"}
+    )
+    check(locked_term_card.status_code == 409,
+          "Teacher cannot edit an approved term report card")
+    unlinked_term_card = client.get(
+        f"/api/parent/students/{teacher_id}/term-report-cards",
+        headers=parent_headers
+    )
+    check(unlinked_term_card.status_code == 404,
+          "Parent cannot access term cards for an unlinked account")
 
     denied_report = client.get(f"/api/classes/{class_id}/reports", headers=student_headers)
     check(denied_report.status_code == 403, "Students cannot access class performance reports")
