@@ -798,3 +798,22 @@ def list_class_students(
         .order_by(models.User.full_name)
     ).all()
     return [{"id": row.id, "full_name": row.full_name, "email": row.email} for row in rows]
+
+
+
+@router.get("/api/parent/students")
+def parent_linked_students(
+    db: Session = Depends(get_db),
+    parent: models.User = Depends(require_roles("parent"))
+):
+    rows = db.execute(
+        select(models.User, models.ParentStudentLink)
+        .join(models.ParentStudentLink, models.ParentStudentLink.student_id == models.User.id)
+        .where(models.ParentStudentLink.parent_id == parent.id,
+               models.User.role == "student", models.User.is_active.is_(True))
+        .order_by(models.User.full_name)
+    ).all()
+    return [
+        {"id": student.id, "full_name": student.full_name, "email": student.email}
+        for student, _link in rows
+    ]
