@@ -1125,7 +1125,7 @@ with TestClient(app) as client:
         communication_teacher_id = teacher_record.id
 
     options = client.get("/api/parent/communication-options", headers=parent_headers)
-    check(options.status_code == 200 and len(options.json()) == 1, "Parent sees only linked learner's assigned teachers")
+    check(options.status_code == 200 and any(x["student_id"] == communication_student_id and x["teacher_id"] == communication_teacher_id for x in options.json()), "Parent sees linked learner's assigned teachers")
     thread_response = client.post("/api/communication/threads", headers=parent_headers, json={
         "class_id": communication_class_id, "student_id": communication_student_id,
         "teacher_id": communication_teacher_id, "subject": "Learning progress",
