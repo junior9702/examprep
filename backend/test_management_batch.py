@@ -57,6 +57,7 @@ with TestClient(app) as client:
     admin_headers = headers(admin_token)
 
     student_token = register(client, "Test Student", "student@example.com", "student")
+    other_student_token = register(client, "Second Student", "second-student@example.com", "student")
     parent_token = register(client, "Test Parent", "parent@example.com", "parent")
     teacher_token = register(client, "Test Teacher", "teacher@example.com", "student")
 
@@ -1193,7 +1194,7 @@ with TestClient(app) as client:
     })
     check(parent_report.status_code == 201, "Linked parent can report a concern for their learner")
     with SessionLocal() as db:
-        other_student_id = db.query(models.User).filter_by(email="second-teacher@example.com").first().id
+        other_student_id = db.query(models.User).filter_by(email="second-student@example.com").first().id
     other_student_report = client.post("/api/wellbeing/reports", headers=student_headers, json={
         "student_id": other_student_id, "class_id": communication_class_id,
         "category": "safety", "urgency": "normal", "description": "Attempt to report for another learner."
