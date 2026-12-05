@@ -268,6 +268,8 @@ function render() {
     html = examinationsWorkspace();
   } else if (tab === "reports" && ["teacher","administrator"].includes(user.role)) {
     html = classReportsWorkspace();
+  } else if (tab === "analytics" && ["teacher","administrator"].includes(user.role)) {
+    html = examinationAnalyticsWorkspace();
   } else if (tab === "parent" && user.role === "parent") {
     html = parentWorkspace();
   } else if (tab === "assignments") {
