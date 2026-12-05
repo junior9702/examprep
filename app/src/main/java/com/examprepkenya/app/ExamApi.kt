@@ -295,4 +295,96 @@ object ExamApi {
         request("/api/admin/users/$userId/active", "PATCH", JSONObject().put("is_active", active), token)
     )
 
+
+    suspend fun uploadFile(
+        context: android.content.Context,
+        token: String,
+        uri: android.net.Uri,
+        purpose: String,
+        courseId: Int? = null,
+        assignmentId: Int? = null
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val name = resolver.query(uri, null, null, null, null)?.use { cursor ->
+            val column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (cursor.moveToFirst() && column >= 0) cursor.getString(column) else null
+        } ?: "attachment"
+        val safeName = name.substringAfterLast('/').take(255)
+        val extension = safeName.substringAfterLast('.', "").lowercase()
+        val mime = when (extension) {
+            "pdf" -> "application/pdf"
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            else -> throw Exception("Choose a PDF, JPG, PNG or WEBP file")
+        }
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw Exception("Could not read the selected file")
+        if (bytes.isEmpty() || bytes.size > 20 * 1024 * 1024) {
+            throw Exception("Choose a non-empty file no larger than 20 MB")
+        }
+
+        // Ask the authenticated API for a one-time upload URL. File bytes go
+        // directly to Supabase so they do not pass through Vercel's body limit.
+        val init = JSONObject(
+            request(
+                "/api/files/create-upload",
+                "POST",
+                JSONObject()
+                    .put("filename", safeName)
+                    .put("content_type", mime)
+                    .put("size_bytes", bytes.size)
+                    .put("purpose", purpose)
+                    .apply {
+                        courseId?.let { put("course_id", it) }
+                        assignmentId?.let { put("assignment_id", it) }
+                    },
+                token
+            )
+        )
+        val uploadUrl = init.optString("upload_url")
+        if (uploadUrl.isBlank()) throw Exception("Server did not return an upload link")
+        val uploadConnection = (URL(uploadUrl).openConnection() as HttpURLConnection)
+        try {
+            uploadConnection.requestMethod = "PUT"
+            uploadConnection.connectTimeout = 15000
+            uploadConnection.readTimeout = 60000
+            uploadConnection.doOutput = true
+            uploadConnection.setRequestProperty("Content-Type", mime)
+            uploadConnection.setFixedLengthStreamingMode(bytes.size)
+            uploadConnection.outputStream.use { it.write(bytes) }
+            val status = uploadConnection.responseCode
+            if (status !in 200..299) {
+                val detail = uploadConnection.errorStream?.bufferedReader()?.use { it.readText() }
+                throw Exception(detail?.take(300)?.ifBlank { null } ?: "Supabase upload failed: $status")
+            }
+        } finally {
+            uploadConnection.disconnect()
+        }
+
+        JSONObject(
+            request(
+                "/api/files/${init.optInt("file_id")}/complete",
+                "POST",
+                token = token
+            )
+        )
+    }
+
+    suspend fun files(
+        token: String,
+        purpose: String,
+        courseId: Int? = null,
+        assignmentId: Int? = null
+    ) = JSONArray(withContext(Dispatchers.IO) {
+        val query = mutableListOf("purpose=" + java.net.URLEncoder.encode(purpose, "UTF-8"))
+        courseId?.let { query.add("course_id=$it") }
+        assignmentId?.let { query.add("assignment_id=$it") }
+        request("/api/files?" + query.joinToString("&"), token = token)
+    })
+
+    suspend fun fileSignedUrl(token: String, fileId: Int) = JSONObject(
+        request("/api/files/$fileId/signed-url", token = token)
+    )
+
 }

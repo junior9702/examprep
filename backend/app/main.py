@@ -1,6 +1,5 @@
 from contextlib import asynccontextmanager
 import json
-import jwt
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -10,7 +9,7 @@ from .config import settings
 from .database import Base, engine, get_db
 from . import models, schemas
 from .catalog import CATALOG
-from .security import hash_password, verify_password, create_access_token, ALGORITHM
+from .security import hash_password, verify_password, create_access_token, decode_access_token
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -39,7 +38,7 @@ def health():
 def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)):
     if not credentials: raise HTTPException(status_code=401, detail="Authentication required")
     try:
-        payload = jwt.decode(credentials.credentials, settings.jwt_secret, algorithms=[ALGORITHM])
+        payload = decode_access_token(credentials.credentials)
         uid = int(payload["sub"])
     except Exception:
         raise HTTPException(status_code=401, detail="Invalid or expired access token")
@@ -231,3 +230,6 @@ app.include_router(management_router)
 from .payments import router as payments_router
 app.include_router(payments_router)
 
+
+from .storage import router as storage_router
+app.include_router(storage_router)

@@ -479,6 +479,7 @@ fun DashboardScreen(
                                     }
                                 }) { Text("Publish new lesson") }
                             }
+                            FileLibrarySection(token, "study_material", courseId = selectedAdminCourseId)
                             Divider()
                             Text("Add a multiple-choice question", fontWeight = FontWeight.Bold)
                             OutlinedTextField(questionPrompt, { questionPrompt = it }, label = { Text("Question") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
@@ -593,6 +594,7 @@ fun DashboardScreen(
             }
             "teacher" -> {
                 item { Text("Teaching overview", fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                item { FileLibrarySection(token, "study_material") }
                 item {
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -634,6 +636,7 @@ fun DashboardScreen(
                                     } catch (e: Exception) { message = e.message ?: "Could not load submissions" }
                                 }
                             }) { Text("Review submissions") }
+                            FileLibrarySection(token, "assignment_attachment", assignmentId = item.optInt("id"))
                         }
                     }
                 }
@@ -787,6 +790,7 @@ fun DashboardScreen(
                                     }
                                 }) { Text("Submit assignment") }
                             }
+                            FileLibrarySection(token, "assignment_attachment", assignmentId = assignment.optInt("id"))
                         }
                     }
                 }
@@ -985,6 +989,7 @@ fun ExploreScreen(
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    item { FileLibrarySection(token, "study_material", courseId = course.optInt("id"), allowUpload = false) }
                     item {
                         Button(onClick = {
                             scope.launch {
@@ -1228,6 +1233,98 @@ fun ProfileScreen(
             )
         ) {
             Text("Sign out")
+        }
+    }
+}
+
+
+@Composable
+fun FileLibrarySection(
+    token: String,
+    purpose: String,
+    courseId: Int? = null,
+    assignmentId: Int? = null,
+    allowUpload: Boolean = true
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var assets by remember { mutableStateOf(JSONArray()) }
+    var message by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+
+    suspend fun refreshFiles() {
+        loading = true
+        try {
+            assets = ExamApi.files(token, purpose, courseId, assignmentId)
+        } catch (e: Exception) {
+            message = e.message ?: "Could not load attachments"
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(token, purpose, courseId, assignmentId) {
+        refreshFiles()
+    }
+
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                loading = true
+                message = ""
+                try {
+                    ExamApi.uploadFile(context, token, uri, purpose, courseId, assignmentId)
+                    message = "File uploaded successfully."
+                    refreshFiles()
+                } catch (e: Exception) {
+                    message = e.message ?: "Upload failed"
+                    loading = false
+                }
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (allowUpload) {
+            OutlinedButton(
+                onClick = {
+                    picker.launch(arrayOf("application/pdf", "image/jpeg", "image/png", "image/webp"))
+                },
+                enabled = !loading
+            ) {
+                Text(if (loading) "Please wait..." else if (purpose == "study_material") "Upload PDF / study image" else "Attach PDF / image")
+            }
+        }
+        if (message.isNotBlank()) {
+            Text(message, color = if (message.contains("successfully")) BrandGreen else MaterialTheme.colorScheme.error, fontSize = 12.sp)
+        }
+        if (assets.length() > 0) {
+            Text(if (purpose == "study_material") "Learning materials" else "Attachments", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            for (index in 0 until assets.length()) {
+                val asset = assets.optJSONObject(index) ?: JSONObject()
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            try {
+                                val result = ExamApi.fileSignedUrl(token, asset.optInt("id"))
+                                val link = result.optString("url")
+                                if (link.isNotBlank()) {
+                                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link)))
+                                } else {
+                                    message = "Could not create a download link."
+                                }
+                            } catch (e: Exception) {
+                                message = e.message ?: "Could not open file"
+                            }
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                ) {
+                    Text("↗ ${asset.optString("original_name")}", fontSize = 12.sp)
+                }
+            }
         }
     }
 }

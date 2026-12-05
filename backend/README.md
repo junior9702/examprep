@@ -74,6 +74,27 @@ Payment lifecycle:
 
 The subscription and payment records are created by SQLAlchemy `create_all` on startup. Existing tables are not altered by `create_all`; this addition creates new tables only. Use Alembic migrations before production schema evolution.
 
+## Supabase database and file storage
+
+Configure these environment variables in Vercel for Production, Preview and Development:
+
+- `DATABASE_URL` — Supabase PostgreSQL connection string.
+- `SUPABASE_URL` — Supabase Project URL (for example, `https://your-project.supabase.co`).
+- `SUPABASE_SECRET_KEY` (or the existing `SUPABASE_SERVICE_ROLE_KEY` name) — server-only Supabase secret API key. Never expose it in Android code or commit it to Git.
+- `SUPABASE_STORAGE_BUCKET` — private bucket name; this project uses `examprep-files`.
+
+The private bucket must already exist. The FastAPI API uses the secret key only on the server to upload files and create 10-minute signed download URLs. The Android app never receives the secret key.
+
+File API:
+
+- `POST /api/files/create-upload` — authenticated request for a one-time upload URL. Use `purpose=study_material` for teacher/administrator PDFs and images, or `purpose=assignment_attachment` with `assignment_id` for assignment files.
+- The Android app uploads file bytes directly to Supabase using that temporary URL, avoiding Vercel request-body limits.
+- `POST /api/files/{file_id}/complete` — verifies the uploaded object and makes its metadata visible.
+- `GET /api/files` — list files the signed-in user is allowed to access. Optional filters: `purpose`, `course_id`, `assignment_id`.
+- `GET /api/files/{file_id}/signed-url` — create a private download URL valid for 10 minutes.
+
+Accepted file types: PDF, JPG/JPEG, PNG and WEBP. Maximum size: 20 MB per file. PostgreSQL stores file metadata; the file bytes are stored in Supabase Storage. The app's existing JWT authentication and role checks protect these endpoints.
+
 ## Backend tests
 
 From `backend` with the virtual environment activated:
