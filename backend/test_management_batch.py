@@ -1115,7 +1115,7 @@ with TestClient(app) as client:
         school = models.School(name="Communication Test School", code="COMMS-TEST", county="Migori", created_by=admin_id)
         db.add(school)
         db.flush()
-        school_class = models.SchoolClass(school_id=school.id, name="Grade 8", stream="A", academic_year="2026")
+        school_class = models.SchoolClass(school_id=school.id, name="Grade 8", level="Grade 8", stream="A", academic_year="2026")
         db.add(school_class)
         db.flush()
         db.add(models.SchoolEnrollment(class_id=school_class.id, student_id=student_record.id))
