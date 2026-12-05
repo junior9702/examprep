@@ -972,6 +972,32 @@ with TestClient(app) as client:
         json={**timetable_payload, "start_time":"08:30", "end_time":"09:30", "room":"Room B"})
     check(timetable_clash.status_code == 409,
           "Timetable rejects overlapping lessons for the same class")
+    second_class = client.post(
+        f"/api/admin/schools/{school_id}/classes", headers=admin_headers,
+        json={"name":"Form 1", "level":"Junior Secondary", "stream":"West", "academic_year":"2026"}
+    )
+    check(second_class.status_code == 201, "Administrator creates a second class for timetable clash checks")
+    second_class_id = second_class.json()["id"]
+    client.post(f"/api/admin/classes/{second_class_id}/teachers", headers=admin_headers,
+        json={"teacher_id":teacher_id, "subject":"Mathematics"})
+    teacher_clash = client.post("/api/admin/timetable", headers=admin_headers,
+        json={**timetable_payload, "class_id":second_class_id, "room":"Room B"})
+    check(teacher_clash.status_code == 409,
+          "Timetable rejects overlapping lessons assigned to the same teacher")
+    second_teacher_token = register(client, "Second Teacher", "second-teacher@example.com", "student")
+    second_teacher_user = next(item for item in client.get("/api/admin/users", headers=admin_headers).json()["users"]
+                               if item["email"] == "second-teacher@example.com")
+    client.post(f"/api/admin/users/{second_teacher_user['id']}/role?role=teacher", headers=admin_headers)
+    second_teacher_login = client.post("/api/auth/login", json={
+        "email":"second-teacher@example.com", "password":"TestPassword123"
+    })
+    second_teacher_id = second_teacher_login.json()["user"]["id"]
+    client.post(f"/api/admin/classes/{second_class_id}/teachers", headers=admin_headers,
+        json={"teacher_id":second_teacher_id, "subject":"Mathematics"})
+    room_clash = client.post("/api/admin/timetable", headers=admin_headers,
+        json={**timetable_payload, "class_id":second_class_id, "teacher_id":second_teacher_id})
+    check(room_clash.status_code == 409,
+          "Timetable rejects overlapping bookings for the same room across classes")
     invalid_teacher_slot = client.post("/api/admin/timetable", headers=admin_headers,
         json={**timetable_payload, "teacher_id":student_record["id"], "weekday":1})
     check(invalid_teacher_slot.status_code == 422,
