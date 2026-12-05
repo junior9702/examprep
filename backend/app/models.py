@@ -398,3 +398,43 @@ class TimetableEntry(Base):
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
+
+
+class TimetableChange(Base):
+    __tablename__ = "timetable_changes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    timetable_entry_id: Mapped[int] = mapped_column(ForeignKey("timetable_entries.id"), index=True)
+    previous_json: Mapped[str] = mapped_column(Text)
+    changed_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+class TeacherSubstitution(Base):
+    __tablename__ = "teacher_substitutions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    timetable_entry_id: Mapped[int] = mapped_column(ForeignKey("timetable_entries.id"), index=True)
+    effective_date: Mapped[date] = mapped_column(Date, index=True)
+    original_teacher_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    substitute_teacher_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    reason: Mapped[str] = mapped_column(String(500))
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("timetable_entry_id", "effective_date"),)
+
+
+class SchoolCalendarEvent(Base):
+    __tablename__ = "school_calendar_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    class_id: Mapped[int | None] = mapped_column(ForeignKey("school_classes.id"), nullable=True, index=True)
+    term_id: Mapped[int] = mapped_column(ForeignKey("academic_terms.id"), index=True)
+    title: Mapped[str] = mapped_column(String(180))
+    description: Mapped[str] = mapped_column(Text, default="")
+    event_type: Mapped[str] = mapped_column(String(32), default="school_event")
+    event_date: Mapped[date] = mapped_column(Date, index=True)
+    start_time: Mapped[str] = mapped_column(String(5), default="")
+    end_time: Mapped[str] = mapped_column(String(5), default="")
+    venue: Mapped[str] = mapped_column(String(160), default="")
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
