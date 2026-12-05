@@ -102,3 +102,24 @@ def set_thread_status(thread_id: int, status: str, db: Session = Depends(get_db)
     if not row: raise HTTPException(404, "Conversation not found")
     row.status = status; row.updated_at = datetime.now(timezone.utc); db.commit()
     return {"id": row.id, "status": row.status}
+
+@router.get("/api/parent/communication-options")
+def parent_communication_options(db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    if user.role != "parent": raise HTTPException(403, "Parent access required")
+    links = db.scalars(select(models.ParentStudentLink).where(models.ParentStudentLink.parent_id == user.id)).all()
+    result = []
+    for link in links:
+        student = db.get(models.User, link.student_id)
+        enrollments = db.scalars(select(models.SchoolEnrollment).where(models.SchoolEnrollment.student_id == link.student_id)).all()
+        for enrollment in enrollments:
+            cls = db.get(models.SchoolClass, enrollment.class_id)
+            if not cls: continue
+            school = db.get(models.School, cls.school_id)
+            assignments = db.scalars(select(models.TeacherClassAssignment).where(models.TeacherClassAssignment.class_id == cls.id)).all()
+            for assignment in assignments:
+                teacher = db.get(models.User, assignment.teacher_id)
+                if teacher and teacher.is_active:
+                    result.append({"student_id": student.id, "student_name": student.full_name, "class_id": cls.id,
+                        "class_name": cls.name + ((" " + cls.stream) if cls.stream else ""), "school_name": school.name if school else "",
+                        "teacher_id": teacher.id, "teacher_name": teacher.full_name, "subject": assignment.subject})
+    return result
