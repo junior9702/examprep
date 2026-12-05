@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -68,10 +68,10 @@ async function refresh() {
   try {
     const role = user.role;
     if (role === "student") {
-      const [stats, assignments, materials] = await Promise.all([
-        request("/api/student/dashboard"), request("/api/student/assignments"), request("/api/files?purpose=study_material")
+      const [stats, assignments, materials, practiceCourses] = await Promise.all([
+        request("/api/student/dashboard"), request("/api/student/assignments"), request("/api/files?purpose=study_material"), request("/api/courses")
       ]);
-      Object.assign(state, { stats, assignments, materials });
+      Object.assign(state, { stats, assignments, materials, practiceCourses });
     } else if (role === "teacher") {
       const [stats, assignments, materials] = await Promise.all([
         request("/api/teacher/dashboard"), request("/api/teacher/assignments"), request("/api/files?purpose=study_material")
@@ -91,7 +91,9 @@ async function refresh() {
 }
 
 function shell(content) {
-  const nav = [["dashboard","Overview"],["assignments","Assignments"],["materials","Study materials"]];
+  const nav = [["dashboard","Overview"]];
+  if (user.role === "student") nav.push(["practice","Practice exams"]);
+  nav.push(["assignments","Assignments"],["materials","Study materials"]);
   if (user.role === "administrator") nav.push(["people","Users & courses"]);
   root.innerHTML = '<div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark small">EP</span><span>ExamPrep <b>Kenya</b></span></div><div class="side-caption">WORKSPACE</div><nav>' +
     nav.map(([id,label]) => '<button class="nav-item ' + (tab === id ? "active" : "") + '" data-tab="' + id + '">' + label + '</button>').join("") +
@@ -101,7 +103,7 @@ function shell(content) {
   document.querySelector("#logout").addEventListener("click", () => { token=""; user=null; localStorage.removeItem("examprep_token"); localStorage.removeItem("examprep_user"); authView(); });
 }
 
-function tabTitle() { return ({ dashboard:"Your dashboard", assignments:"Assignments", materials:"Study materials", people:"Platform management" })[tab] || "Dashboard"; }
+function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", assignments:"Assignments", materials:"Study materials", people:"Platform management" })[tab] || "Dashboard"; }
 function statCard(label, value) { return '<article class="stat-card"><span>' + esc(label) + '</span><strong>' + esc(value ?? 0) + '</strong></article>'; }
 function fileCard(file) {
   return '<article class="file-card"><div class="file-icon">FILE</div><div class="file-info"><b>' + esc(file.original_name) + '</b><small>' + Math.max(1, Math.round((file.size_bytes || 0)/1024)) + ' KB</small></div><button class="secondary" data-download="' + file.id + '">Download</button></article>';
@@ -124,6 +126,8 @@ function render() {
       statCard(user.role === "administrator" ? "Courses" : "Submissions", user.role === "administrator" ? state.stats.courses : state.stats.submissions) +
       statCard(user.role === "administrator" ? "Lessons" : "Awaiting grading", user.role === "administrator" ? state.stats.lessons : state.stats.pending_grading) +
       '</div><div class="section-heading"><h2>Assignment workspace</h2></div>' + assignmentManager();
+  } else if (tab === "practice" && user.role === "student") {
+    html = practiceCentre();
   } else if (tab === "assignments") {
     html = user.role === "student" ? '<div class="section-heading"><h2>Your assignments</h2><p>Submit your written response and attach supporting files.</p></div>' + (state.assignments.map(assignmentCard).join("") || '<div class="empty">No assignments are available yet.</div>') : '<div class="section-heading"><h2>Assignment workspace</h2><p>Create assignments and review student work.</p></div>' + assignmentManager();
   } else if (tab === "materials") {
@@ -137,6 +141,18 @@ function render() {
   }
   shell(html);
   bindActions();
+}
+
+function practiceCentre() {
+  const courses = state.practiceCourses || [];
+  let html = '<div class="welcome"><div><p class="eyebrow">EXAM PRACTICE CENTRE</p><h2>Train with purpose.</h2><p>Choose a published course, answer the questions and submit your attempt for instant marking.</p></div><div class="welcome-symbol">✎</div></div>';
+  html += '<div class="panel"><h3>Choose a subject</h3><div class="practice-picker"><select id="practice-course"><option value="">Select a course</option>' + courses.map(c => '<option value="' + c.id + '" ' + (Number(state.selectedCourse)===c.id?'selected':'') + '>' + esc(c.category) + ' · ' + esc(c.subject) + ' — ' + esc(c.title) + '</option>').join('') + '</select><button class="primary" id="load-practice">Load questions</button></div>';
+  if (!courses.length) html += '<p class="muted">No published courses are available yet. Ask your teacher to publish a course.</p>';
+  html += '</div>';
+  if (state.quizResult) html += '<div class="panel quiz-result"><p class="eyebrow">YOUR RESULT</p><h2>' + esc(state.quizResult.score) + ' / ' + esc(state.quizResult.total) + '</h2><p>' + esc(state.quizResult.percentage) + '% score · Attempt #' + esc(state.quizResult.attempt_id) + '</p><button class="secondary" id="retry-practice">Try again</button></div>';
+  if (state.practiceQuestions.length) html += '<form id="practice-form" class="panel practice-questions"><div class="panel-head"><h3>Answer all questions</h3><span class="pill">' + state.practiceQuestions.length + ' questions</span></div>' + state.practiceQuestions.map((q,i) => '<fieldset class="practice-question"><legend>' + (i+1) + '. ' + esc(q.prompt) + '</legend>' + Object.entries(q.options || {}).map(([key,value]) => '<label class="answer-option"><input type="radio" name="q_' + q.id + '" value="' + key + '" required><span><b>' + key + '.</b> ' + esc(value) + '</span></label>').join('') + '</fieldset>').join('') + '<button class="primary full" type="submit">Submit answers and view score</button></form>';
+  else if (state.selectedCourse && !state.quizResult) html += '<div class="empty">No published questions found for this course yet.</div>';
+  return html;
 }
 
 function assignmentManager() {
@@ -162,6 +178,38 @@ async function bindActions() {
     try { const result = await request("/api/files/" + button.dataset.download + "/signed-url"); window.open(result.url, "_blank", "noopener"); }
     catch (error) { state.error = error.message; render(); }
   }));
+  const loadPractice = document.querySelector("#load-practice");
+  if (loadPractice) loadPractice.addEventListener("click", async () => {
+    const courseId = Number(document.querySelector("#practice-course").value);
+    if (!courseId) { state.error = "Choose a course first."; render(); return; }
+    try {
+      state.selectedCourse = courseId; state.quizResult = null;
+      state.practiceQuestions = await request("/api/courses/" + courseId + "/questions?limit=30");
+      if (!state.practiceQuestions.length) state.message = "This course has no published questions yet.";
+      render();
+    } catch (error) { state.error = error.message; render(); }
+  });
+  const practiceForm = document.querySelector("#practice-form");
+  if (practiceForm) practiceForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = new FormData(practiceForm);
+    const answers = state.practiceQuestions.map(q => ({ question_id:q.id, answer:form.get("q_" + q.id) }));
+    if (answers.some(a => !a.answer)) { state.error = "Please answer every question."; render(); return; }
+    const button = practiceForm.querySelector("button[type=submit]");
+    button.disabled = true; button.textContent = "Marking your attempt...";
+    try {
+      state.quizResult = await request("/api/quizzes/submit", { method:"POST", body:JSON.stringify({ course_id:state.selectedCourse, answers }) });
+      state.practiceQuestions = [];
+      state.stats = await request("/api/student/dashboard");
+      render();
+    } catch (error) { state.error = error.message; render(); }
+  });
+  const retryPractice = document.querySelector("#retry-practice");
+  if (retryPractice) retryPractice.addEventListener("click", async () => {
+    state.quizResult = null;
+    try { state.practiceQuestions = await request("/api/courses/" + state.selectedCourse + "/questions?limit=30"); render(); }
+    catch (error) { state.error = error.message; render(); }
+  });
   const courseForm = document.querySelector("#course-form");
   if (courseForm) courseForm.addEventListener("submit", async (event) => {
     event.preventDefault(); const data = new FormData(courseForm);
