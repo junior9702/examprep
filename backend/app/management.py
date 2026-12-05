@@ -1,5 +1,6 @@
 
-from datetime import date
+from datetime import date, datetime, timezone
+import json
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
@@ -984,6 +985,17 @@ def student_report_card(
         ))
         if not linked:
             raise HTTPException(404, "Linked student not found")
+        approved = db.scalars(select(models.ReportCardRecord).where(
+            models.ReportCardRecord.class_id == class_id,
+            models.ReportCardRecord.student_id == student_id,
+            models.ReportCardRecord.status == "approved"
+        ).order_by(models.ReportCardRecord.updated_at.desc())).first()
+        if not approved:
+            raise HTTPException(404, "No approved report card is available yet")
+        saved = json.loads(approved.snapshot_json or "{}")
+        saved["teacher_comment"] = approved.teacher_comment
+        saved["approval"] = {"status": approved.status, "approved_at": approved.approved_at}
+        return saved
 
     assignments = db.scalars(select(models.TeacherClassAssignment).where(
         models.TeacherClassAssignment.class_id == class_id
@@ -1029,6 +1041,11 @@ def student_report_card(
         if (user := db.get(models.User, assignment.teacher_id))
     })
 
+    saved_record = db.scalar(select(models.ReportCardRecord).where(
+        models.ReportCardRecord.class_id == class_id,
+        models.ReportCardRecord.student_id == student_id,
+        models.ReportCardRecord.academic_year == school_class.academic_year
+    ))
     return {
         "student": {"id": student.id, "name": student.full_name},
         "school": {"name": school.name if school else "School"},
@@ -1036,6 +1053,8 @@ def student_report_card(
                   "stream": school_class.stream, "academic_year": school_class.academic_year},
         "issued_at": date.today().isoformat(),
         "teachers": teacher_names,
+        "teacher_comment": saved_record.teacher_comment if saved_record else "",
+        "approval": {"status": saved_record.status, "approved_at": saved_record.approved_at} if saved_record else {"status": "not_saved", "approved_at": None},
         "subjects": subject_rows,
         "summary": {
             "quiz_attempts": sum(item["attempts"] for item in subject_rows),
@@ -1045,3 +1064,110 @@ def student_report_card(
             "attendance": counts
         }
     }
+
+
+class ReportCardCommentUpdate(BaseModel):
+    teacher_comment: str = Field(default="", max_length=5000)
+
+
+def report_card_record_data(record):
+    return {
+        "id": record.id, "class_id": record.class_id, "student_id": record.student_id,
+        "academic_year": record.academic_year, "teacher_comment": record.teacher_comment,
+        "status": record.status, "updated_at": record.updated_at,
+        "approved_at": record.approved_at
+    }
+
+
+@router.post("/api/classes/{class_id}/students/{student_id}/report-card/draft")
+def save_report_card_draft(
+    class_id: int, student_id: int, data: ReportCardCommentUpdate,
+    db: Session = Depends(get_db), teacher: models.User = Depends(require_roles("teacher"))
+):
+    assignment = db.scalar(select(models.TeacherClassAssignment.id).where(
+        models.TeacherClassAssignment.class_id == class_id,
+        models.TeacherClassAssignment.teacher_id == teacher.id
+    ))
+    if not assignment:
+        raise HTTPException(403, "You are not assigned to this class")
+    snapshot = student_report_card(class_id, student_id, db, teacher)
+    school_class = db.get(models.SchoolClass, class_id)
+    record = db.scalar(select(models.ReportCardRecord).where(
+        models.ReportCardRecord.class_id == class_id,
+        models.ReportCardRecord.student_id == student_id,
+        models.ReportCardRecord.academic_year == school_class.academic_year
+    ))
+    if record and record.status == "approved":
+        raise HTTPException(409, "Approved report cards cannot be edited; ask an administrator to reopen it")
+    if not record:
+        record = models.ReportCardRecord(
+            class_id=class_id, student_id=student_id, academic_year=school_class.academic_year,
+            created_by=teacher.id, updated_by=teacher.id
+        )
+        db.add(record)
+    record.teacher_comment = data.teacher_comment.strip()
+    record.snapshot_json = json.dumps(snapshot)
+    record.status = "draft"
+    record.updated_by = teacher.id
+    record.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(record)
+    return {**report_card_record_data(record), "snapshot": snapshot}
+
+
+@router.get("/api/admin/classes/{class_id}/report-cards")
+def admin_report_card_queue(
+    class_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    if not db.get(models.SchoolClass, class_id):
+        raise HTTPException(404, "Class not found")
+    rows = db.execute(
+        select(models.ReportCardRecord, models.User)
+        .join(models.User, models.User.id == models.ReportCardRecord.student_id)
+        .where(models.ReportCardRecord.class_id == class_id)
+        .order_by(models.User.full_name)
+    ).all()
+    return [{**report_card_record_data(record), "student_name": student.full_name,
+             "snapshot": json.loads(record.snapshot_json or "{}")}
+            for record, student in rows]
+
+
+@router.patch("/api/admin/report-cards/{report_card_id}/approve")
+def approve_report_card(
+    report_card_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    record = db.get(models.ReportCardRecord, report_card_id)
+    if not record:
+        raise HTTPException(404, "Report card not found")
+    if not db.scalar(select(models.SchoolEnrollment.id).where(
+        models.SchoolEnrollment.class_id == record.class_id,
+        models.SchoolEnrollment.student_id == record.student_id
+    )):
+        raise HTTPException(409, "Learner is no longer enrolled in this class")
+    record.status = "approved"
+    record.approved_by = admin.id
+    record.approved_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(record)
+    return report_card_record_data(record)
+
+
+@router.get("/api/parent/students/{student_id}/report-cards")
+def parent_approved_report_cards(
+    student_id: int, db: Session = Depends(get_db),
+    parent: models.User = Depends(require_roles("parent"))
+):
+    linked = db.scalar(select(models.ParentStudentLink.id).where(
+        models.ParentStudentLink.parent_id == parent.id,
+        models.ParentStudentLink.student_id == student_id
+    ))
+    if not linked:
+        raise HTTPException(404, "Linked student not found")
+    rows = db.scalars(select(models.ReportCardRecord).where(
+        models.ReportCardRecord.student_id == student_id,
+        models.ReportCardRecord.status == "approved"
+    ).order_by(models.ReportCardRecord.academic_year.desc())).all()
+    return [{**report_card_record_data(record), "snapshot": json.loads(record.snapshot_json or "{}")}
+            for record in rows]
