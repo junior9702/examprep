@@ -238,15 +238,48 @@ def student_dashboard(db: Session = Depends(get_db), user: models.User = Depends
 
 @app.post("/api/teacher/assignments", status_code=201)
 def create_assignment(data: schemas.AssignmentCreate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("teacher", "administrator"))):
-    item = models.Assignment(teacher_id=user.id, **data.model_dump()); db.add(item); db.commit(); db.refresh(item); return {"id": item.id, "title": item.title}
+    class_ids = sorted(set(data.class_ids))
+    if class_ids:
+        classes = db.scalars(select(models.SchoolClass).where(models.SchoolClass.id.in_(class_ids))).all()
+        if len(classes) != len(class_ids):
+            raise HTTPException(404, "One or more target classes were not found")
+        if user.role == "teacher":
+            assigned = set(db.scalars(select(models.TeacherClassAssignment.class_id).where(
+                models.TeacherClassAssignment.teacher_id == user.id,
+                models.TeacherClassAssignment.class_id.in_(class_ids)
+            )).all())
+            if assigned != set(class_ids):
+                raise HTTPException(403, "You can only assign work to classes you teach")
+    if data.rubric and sum(item.points for item in data.rubric) != 100:
+        raise HTTPException(400, "Rubric criteria must total exactly 100 points")
+    item = models.Assignment(teacher_id=user.id, title=data.title, instructions=data.instructions, due_at=data.due_at)
+    db.add(item); db.flush()
+    for class_id in class_ids:
+        db.add(models.AssignmentTarget(assignment_id=item.id, class_id=class_id))
+    for position, criterion in enumerate(data.rubric):
+        db.add(models.AssignmentRubricCriterion(assignment_id=item.id, title=criterion.title,
+            description=criterion.description, points=criterion.points, position=position))
+    db.commit(); db.refresh(item)
+    return {"id": item.id, "title": item.title, "class_ids": class_ids, "rubric_total": sum(x.points for x in data.rubric)}
 
 @app.post("/api/assignments/{assignment_id}/submit", status_code=201)
 def submit_assignment(assignment_id: int, data: schemas.SubmissionCreate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("student"))):
     assignment = db.get(models.Assignment, assignment_id)
     if not assignment: raise HTTPException(404, "Assignment not found")
+    target_ids = set(db.scalars(select(models.AssignmentTarget.class_id).where(models.AssignmentTarget.assignment_id == assignment_id)).all())
+    if target_ids:
+        enrolled = set(db.scalars(select(models.SchoolEnrollment.class_id).where(
+            models.SchoolEnrollment.student_id == user.id,
+            models.SchoolEnrollment.class_id.in_(target_ids)
+        )).all())
+        if not enrolled:
+            raise HTTPException(403, "This assignment is not assigned to your class")
     existing = db.scalar(select(models.AssignmentSubmission).where(models.AssignmentSubmission.assignment_id == assignment_id, models.AssignmentSubmission.student_id == user.id))
     if existing: raise HTTPException(409, "Assignment already submitted")
-    item = models.AssignmentSubmission(assignment_id=assignment_id, student_id=user.id, response=data.response); db.add(item); db.commit(); db.refresh(item); return {"submission_id": item.id}
+    item = models.AssignmentSubmission(assignment_id=assignment_id, student_id=user.id, response=data.response); db.add(item); db.commit(); db.refresh(item)
+    now = datetime.now(timezone.utc)
+    late = bool(assignment.due_at and assignment.due_at.replace(tzinfo=timezone.utc) < now)
+    return {"submission_id": item.id, "submitted_late": late}
 
 @app.post("/api/admin/users/{user_id}/role")
 def set_user_role(user_id: int, role: str, db: Session = Depends(get_db), admin: models.User = Depends(require_roles("administrator"))):
