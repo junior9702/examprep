@@ -397,6 +397,24 @@ with TestClient(app) as client:
     check(school_class.status_code == 201, "Administrator creates a class and stream")
     class_id = school_class.json()["id"]
 
+    enrollment = client.post(
+        f"/api/admin/classes/{class_id}/students", headers=admin_headers,
+        json={"student_id": student_record["id"]}
+    )
+    check(enrollment.status_code == 201, "Administrator enrols a student in a class")
+
+    duplicate_enrollment = client.post(
+        f"/api/admin/classes/{class_id}/students", headers=admin_headers,
+        json={"student_id": student_record["id"]}
+    )
+    check(duplicate_enrollment.status_code == 409, "Duplicate class enrolment is rejected")
+
+    teacher_assignment = client.post(
+        f"/api/admin/classes/{class_id}/teachers", headers=admin_headers,
+        json={"teacher_id": teacher_id, "subject": "Mathematics"}
+    )
+    check(teacher_assignment.status_code == 201, "Administrator assigns a teacher to a class subject")
+
     class_terms = client.get(f"/api/classes/{class_id}/terms", headers=teacher_headers)
     check(class_terms.status_code == 200 and class_terms.json()[0]["id"] == term_id,
           "Assigned teacher can retrieve the class academic calendar")
@@ -422,24 +440,6 @@ with TestClient(app) as client:
         f"/api/classes/{class_id}/terms/{term_id}/reports", headers=student_headers
     )
     check(denied_term_report.status_code == 403, "Students cannot access staff term reports")
-
-    enrollment = client.post(
-        f"/api/admin/classes/{class_id}/students", headers=admin_headers,
-        json={"student_id": student_record["id"]}
-    )
-    check(enrollment.status_code == 201, "Administrator enrols a student in a class")
-
-    duplicate_enrollment = client.post(
-        f"/api/admin/classes/{class_id}/students", headers=admin_headers,
-        json={"student_id": student_record["id"]}
-    )
-    check(duplicate_enrollment.status_code == 409, "Duplicate class enrolment is rejected")
-
-    teacher_assignment = client.post(
-        f"/api/admin/classes/{class_id}/teachers", headers=admin_headers,
-        json={"teacher_id": teacher_id, "subject": "Mathematics"}
-    )
-    check(teacher_assignment.status_code == 201, "Administrator assigns a teacher to a class subject")
 
     class_listing = client.get(
         f"/api/admin/schools/{school_id}/classes", headers=admin_headers
