@@ -148,8 +148,8 @@ function reportCardWorkspace() {
     '<article class="panel report-card-print" id="printable-report-card">' +
     '<div class="report-card-header"><div><p class="eyebrow">EXAMPREP KENYA · STUDENT REPORT</p><h2>' + esc(card.school.name) + '</h2><p>' + esc(card.class.level || card.class.name) + ' ' + esc(card.class.stream || '') + ' · Academic year ' + esc(card.class.academic_year) + '</p></div><div class="report-card-stamp">ACADEMIC<br>REPORT</div></div>' +
     '<div class="report-identity"><div><small>STUDENT NAME</small><strong>' + esc(card.student.name) + '</strong></div><div><small>CLASS</small><strong>' + esc(card.class.name + (card.class.stream ? " " + card.class.stream : "")) + '</strong></div><div><small>ISSUED</small><strong>' + esc(card.issued_at) + '</strong></div></div>' +
-    '<h3>Academic performance</h3><div class="table-wrap"><table><thead><tr><th>Subject</th><th>Quiz attempts</th><th>Questions</th><th>Score</th><th>Average</th></tr></thead><tbody>' +
-    card.subjects.map(x => '<tr><td>' + esc(x.subject) + '</td><td>' + x.attempts + '</td><td>' + x.total + '</td><td>' + x.score + '</td><td>' + (x.average_percentage == null ? 'No data' : x.average_percentage + '%') + '</td></tr>').join('') +
+    '<h3>Academic performance</h3><div class="table-wrap"><table><thead><tr><th>Subject</th><th>Quiz attempts</th><th>Questions</th><th>Score</th><th>Average</th><th>Grade</th></tr></thead><tbody>' +
+    card.subjects.map(x => '<tr><td>' + esc(x.subject) + '</td><td>' + x.attempts + '</td><td>' + x.total + '</td><td>' + x.score + '</td><td>' + (x.average_percentage == null ? 'No data' : x.average_percentage + '%') + '</td><td>' + esc(x.grade || '—') + '</td></tr>').join('') +
     '</tbody></table></div><div class="report-card-stats"><div><small>Overall quiz average</small><strong>' + (card.summary.average_percentage == null ? 'No data' : card.summary.average_percentage + '%') + '</strong></div><div><small>Quiz attempts</small><strong>' + card.summary.quiz_attempts + '</strong></div><div><small>Attendance rate</small><strong>' + (card.summary.attendance_percentage == null ? 'No data' : card.summary.attendance_percentage + '%') + '</strong></div></div>' +
     '<h3>Attendance record</h3><div class="report-attendance"><span>Present: <b>' + (attendance.present || 0) + '</b></span><span>Late: <b>' + (attendance.late || 0) + '</b></span><span>Absent: <b>' + (attendance.absent || 0) + '</b></span><span>Excused: <b>' + (attendance.excused || 0) + '</b></span><span>Total sessions: <b>' + card.summary.attendance_sessions + '</b></span></div>' +
     '<h3>Teacher comments</h3>' + (user.role === "teacher" ? '<textarea class="report-comment" id="report-card-comment" rows="4" placeholder="Add a teacher comment...">' + esc(card.teacher_comment || state.reportCardComment || '') + '</textarea><div class="report-actions"><button class="primary" id="save-report-card">Save comment and submit for approval</button></div>' : '<p>' + esc(card.teacher_comment || 'No teacher comment provided.') + '</p>') +
@@ -195,6 +195,7 @@ function render() {
     html = '<div class="section-heading"><h2>Schools, classes and streams</h2><p>Set up school records, organise classes and manage student and teacher placement.</p></div>' +
       '<form id="school-form" class="panel create-panel"><h3>Register a school</h3><div class="question-option-grid"><label>School name<input name="name" required maxlength="200" placeholder="e.g. Rongo Secondary School"></label><label>School code<input name="code" required maxlength="40" pattern="[A-Za-z0-9_-]+" placeholder="e.g. RONGO-001"></label></div><label>County<input name="county" maxlength="100" placeholder="e.g. Migori"></label><button class="primary">Register school</button></form>' +
       (state.schools.map(school => '<article class="panel school-card"><div class="panel-head"><div><span class="pill">' + esc(school.code) + '</span><h3>' + esc(school.name) + '</h3><p class="muted">' + esc(school.county || "County not set") + ' · ' + esc(school.classes) + ' classes</p></div><button class="secondary" data-school-classes="' + school.id + '">Load classes</button></div>' +
+      '<details class="panel"><summary>Configure grading scale</summary><p class="tiny muted">Ranges must cover 0–100 without gaps or overlaps.</p><form class="grading-scale-form" data-grading-school="' + school.id + '"><div class="question-option-grid">' + [{label:"E",min:0,max:49},{label:"D",min:50,max:59},{label:"C",min:60,max:69},{label:"B",min:70,max:79},{label:"A",min:80,max:100}].map((band,i) => '<label>Grade ' + (i+1) + '<input name="label_' + i + '" value="' + band.label + '" maxlength="20" required></label><label>Minimum %<input name="min_' + i + '" type="number" min="0" max="100" value="' + band.min + '" required></label><label>Maximum %<input name="max_' + i + '" type="number" min="0" max="100" value="' + band.max + '" required></label>').join("") + '</div><button class="secondary">Save grading scale</button></form></details>' +
       '<form class="lesson-create-form" data-create-class="' + school.id + '"><h4>Create class / stream</h4><div class="question-option-grid"><label>Class name<input name="name" required placeholder="Form 1"></label><label>Level<input name="level" placeholder="Senior Secondary"></label><label>Stream<input name="stream" placeholder="East"></label><label>Academic year<input name="academic_year" required minlength="4" maxlength="12" value="' + new Date().getFullYear() + '"></label></div><button class="primary">Create class</button></form>' +
       ((state.schoolClasses[school.id] || []).map(cls => '<div class="review-row"><div><b>' + esc(cls.name) + (cls.stream ? ' · ' + esc(cls.stream) : '') + '</b><small>' + esc(cls.level) + ' · ' + esc(cls.academic_year) + ' · ' + esc(cls.students) + ' students · ' + esc(cls.teachers) + ' teachers</small></div><button class="secondary" data-open-attendance="' + cls.id + '">Take attendance</button></div>' +
       '<div class="question-option-grid"><form class="school-enrol-form" data-class-id="' + cls.id + '"><label>Enrol student<select name="student_id" required><option value="">Select student</option>' + state.users.filter(u => u.role === "student").map(u => '<option value="' + u.id + '">' + esc(u.full_name) + ' · ' + esc(u.email) + '</option>').join('') + '</select></label><button class="secondary">Enrol student</button></form><form class="school-teacher-form" data-class-id="' + cls.id + '"><label>Assign teacher<select name="teacher_id" required><option value="">Select teacher</option>' + state.users.filter(u => u.role === "teacher").map(u => '<option value="' + u.id + '">' + esc(u.full_name) + '</option>').join('') + '</select></label><label>Subject<input name="subject" placeholder="Mathematics"></label><button class="secondary">Assign teacher</button></form></div>'
@@ -317,6 +318,21 @@ async function uploadFile(file, purpose, assignmentId) {
 }
 
 async function bindActions() {
+  document.querySelectorAll(".grading-scale-form").forEach(form => form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = new FormData(form);
+    const bands = Array.from({length:5}, (_,i) => ({
+      label: String(values.get("label_" + i) || "").trim(),
+      min_score: Number(values.get("min_" + i)),
+      max_score: Number(values.get("max_" + i))
+    }));
+    try {
+      await request("/api/admin/schools/" + form.dataset.gradingSchool + "/grading-scale", {method:"PUT", body:JSON.stringify({bands})});
+      state.message = "School grading scale saved.";
+      render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
+
   document.querySelectorAll("[data-download]").forEach((button) => button.addEventListener("click", async () => {
     try { const result = await request("/api/files/" + button.dataset.download + "/signed-url"); window.open(result.url, "_blank", "noopener"); }
     catch (error) { state.error = error.message; render(); }
