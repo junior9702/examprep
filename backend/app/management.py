@@ -817,3 +817,120 @@ def parent_linked_students(
         {"id": student.id, "full_name": student.full_name, "email": student.email}
         for student, _link in rows
     ]
+
+@router.get("/api/classes/{class_id}/reports")
+def class_performance_report(
+    class_id: int,
+    db: Session = Depends(get_db),
+    viewer: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    """Class-level learning and attendance report, restricted to the assigned class."""
+    school_class = db.get(models.SchoolClass, class_id)
+    if not school_class:
+        raise HTTPException(404, "Class not found")
+
+    if viewer.role == "teacher":
+        assignment = db.scalar(select(models.TeacherClassAssignment).where(
+            models.TeacherClassAssignment.class_id == class_id,
+            models.TeacherClassAssignment.teacher_id == viewer.id
+        ))
+        if not assignment:
+            raise HTTPException(403, "You are not assigned to this class")
+
+    enrollments = db.scalars(select(models.SchoolEnrollment).where(
+        models.SchoolEnrollment.class_id == class_id
+    )).all()
+    student_ids = [item.student_id for item in enrollments]
+    students = [db.get(models.User, student_id) for student_id in student_ids]
+    students = [item for item in students if item and item.is_active]
+
+    attempts = db.scalars(select(models.QuizAttempt).where(
+        models.QuizAttempt.student_id.in_(student_ids)
+    ).order_by(models.QuizAttempt.completed_at.desc())).all() if student_ids else []
+
+    course_ids = list({item.course_id for item in attempts})
+    courses = {item.id: item for item in db.scalars(
+        select(models.Course).where(models.Course.id.in_(course_ids))
+    ).all()} if course_ids else {}
+
+    subject_scores = {}
+    student_scores = {student.id: [] for student in students}
+    for attempt in attempts:
+        if not attempt.total:
+            continue
+        percentage = attempt.score * 100 / attempt.total
+        course = courses.get(attempt.course_id)
+        subject = course.subject if course else "Other"
+        subject_scores.setdefault(subject, []).append(percentage)
+        if attempt.student_id in student_scores:
+            student_scores[attempt.student_id].append(percentage)
+
+    attendance = db.scalars(select(models.AttendanceRecord).where(
+        models.AttendanceRecord.class_id == class_id
+    )).all()
+    attendance_by_student = {student.id: [] for student in students}
+    for record in attendance:
+        if record.student_id in attendance_by_student:
+            attendance_by_student[record.student_id].append(record.status)
+
+    learner_rows = []
+    for student in students:
+        scores = student_scores[student.id]
+        statuses = attendance_by_student[student.id]
+        present_count = sum(1 for value in statuses if value in {"present", "late"})
+        learner_rows.append({
+            "student_id": student.id,
+            "student_name": student.full_name,
+            "quiz_attempts": len(scores),
+            "average_percentage": round(sum(scores) / len(scores), 1) if scores else None,
+            "attendance_records": len(statuses),
+            "attendance_percentage": round(present_count * 100 / len(statuses), 1) if statuses else None,
+            "attendance": {
+                "present": statuses.count("present"),
+                "late": statuses.count("late"),
+                "absent": statuses.count("absent"),
+                "excused": statuses.count("excused")
+            }
+        })
+
+    ranked = sorted(
+        (row for row in learner_rows if row["average_percentage"] is not None),
+        key=lambda row: (-row["average_percentage"], row["student_name"].lower())
+    )
+    for position, row in enumerate(ranked, start=1):
+        row["rank"] = position
+    for row in learner_rows:
+        row.setdefault("rank", None)
+
+    all_scores = [score for values in student_scores.values() for score in values]
+    attendance_total = sum(len(values) for values in attendance_by_student.values())
+    attendance_present = sum(
+        sum(1 for value in values if value in {"present", "late"})
+        for values in attendance_by_student.values()
+    )
+
+    return {
+        "class": {
+            "id": school_class.id,
+            "name": school_class.name,
+            "stream": school_class.stream,
+            "level": school_class.level,
+            "academic_year": school_class.academic_year,
+            "school_id": school_class.school_id
+        },
+        "summary": {
+            "students": len(students),
+            "quiz_attempts": len(all_scores),
+            "class_average_percentage": round(sum(all_scores) / len(all_scores), 1) if all_scores else None,
+            "attendance_records": attendance_total,
+            "attendance_percentage": round(attendance_present * 100 / attendance_total, 1) if attendance_total else None
+        },
+        "subject_performance": [
+            {"subject": subject, "attempts": len(scores),
+             "average_percentage": round(sum(scores) / len(scores), 1)}
+            for subject, scores in sorted(subject_scores.items())
+        ],
+        "learners": sorted(learner_rows, key=lambda row: (
+            row["rank"] is None, row["rank"] or 10**9, row["student_name"].lower()
+        ))
+    }
