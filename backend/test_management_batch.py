@@ -956,8 +956,15 @@ temp_dir.cleanup()
 
 
     # Timetable planning, overlap protection and role-scoped visibility.
+    timetable_term = client.post(
+        f"/api/admin/schools/{school_id}/terms", headers=admin_headers,
+        json={"academic_year":"2026", "term_number":2,
+              "start_date":"2026-05-01", "end_date":"2026-08-31"}
+    )
+    check(timetable_term.status_code == 201, "Administrator creates an open term for timetable planning")
+    timetable_term_id = timetable_term.json()["id"]
     timetable_payload = {
-        "term_id": term_id, "class_id": class_id, "subject": "Mathematics",
+        "term_id": timetable_term_id, "class_id": class_id, "subject": "Mathematics",
         "teacher_id": teacher_id, "weekday": 0, "start_time": "08:00",
         "end_time": "09:00", "room": "Room A"
     }
