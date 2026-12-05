@@ -941,7 +941,7 @@ async function bindActions() {
   if (assignmentForm) assignmentForm.addEventListener("submit", async (event) => {
     event.preventDefault(); const form = new FormData(assignmentForm);
     try {
-      const rubric=String(form.get("rubric")||"").split("\\n").map(line=>line.trim()).filter(Boolean).map(line=>{
+      const rubric=String(form.get("rubric")||"").split("\n").map(line=>line.trim()).filter(Boolean).map(line=>{
         const parts=line.split("|").map(x=>x.trim());
         if(parts.length<2 || !Number.isFinite(Number(parts[1]))) throw new Error("Each rubric line must use: title | points | description");
         return {title:parts[0],points:Number(parts[1]),description:parts.slice(2).join(" | ")};
