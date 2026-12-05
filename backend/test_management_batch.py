@@ -310,6 +310,55 @@ with TestClient(app) as client:
     )
     check(unlinked.status_code == 404, "Parent cannot view an unlinked account")
 
+    # School setup, class creation, student enrolment and teacher assignment.
+    school = client.post(
+        "/api/admin/schools", headers=admin_headers,
+        json={"name": "Rongo Test Secondary", "code": "rongo-test", "county": "Migori"}
+    )
+    check(school.status_code == 201, "Administrator creates a school")
+    school_id = school.json()["id"]
+
+    duplicate_school = client.post(
+        "/api/admin/schools", headers=admin_headers,
+        json={"name": "Duplicate School", "code": "RONGO-TEST", "county": "Migori"}
+    )
+    check(duplicate_school.status_code == 409, "Duplicate school codes are rejected")
+
+    school_class = client.post(
+        f"/api/admin/schools/{school_id}/classes", headers=admin_headers,
+        json={"name": "Form 1", "level": "Junior Secondary", "stream": "East", "academic_year": "2026"}
+    )
+    check(school_class.status_code == 201, "Administrator creates a class and stream")
+    class_id = school_class.json()["id"]
+
+    enrollment = client.post(
+        f"/api/admin/classes/{class_id}/students", headers=admin_headers,
+        json={"student_id": student_record["id"]}
+    )
+    check(enrollment.status_code == 201, "Administrator enrols a student in a class")
+
+    duplicate_enrollment = client.post(
+        f"/api/admin/classes/{class_id}/students", headers=admin_headers,
+        json={"student_id": student_record["id"]}
+    )
+    check(duplicate_enrollment.status_code == 409, "Duplicate class enrolment is rejected")
+
+    teacher_assignment = client.post(
+        f"/api/admin/classes/{class_id}/teachers", headers=admin_headers,
+        json={"teacher_id": teacher_id, "subject": "Mathematics"}
+    )
+    check(teacher_assignment.status_code == 201, "Administrator assigns a teacher to a class subject")
+
+    class_listing = client.get(
+        f"/api/admin/schools/{school_id}/classes", headers=admin_headers
+    )
+    check(
+        class_listing.status_code == 200
+        and class_listing.json()[0]["students"] == 1
+        and class_listing.json()[0]["teachers"] == 1,
+        "Class listing reports enrolment and teacher totals"
+    )
+
     # Role protection.
     forbidden = client.get(
         "/api/admin/users",
