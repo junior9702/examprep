@@ -124,8 +124,11 @@ function fileCard(file) {
 }
 function assignmentCard(item) {
   const submitted = !!item.submitted;
+  const dueDate = item.due_at ? new Date(item.due_at) : null;
+  const hoursToDue = dueDate ? (dueDate.getTime() - Date.now()) / 3600000 : null;
+  const dueReminder = !submitted && hoursToDue !== null && hoursToDue >= 0 && hoursToDue <= 48 ? " · Due soon — submit within 48 hours" : (!submitted && hoursToDue !== null && hoursToDue < 0 ? " · Overdue — late submission may still be accepted" : "");
   const rubric = (item.rubric || []).map(x => '<li><b>'+esc(x.title)+'</b> · '+esc(x.points)+' points '+(x.description?'<span class="muted">'+esc(x.description)+'</span>':'')+'</li>').join('');
-  return '<article class="panel assignment"><div class="panel-head"><div><span class="pill">' + (submitted ? (item.submitted_late ? "Submitted late" : "Submitted") : "Awaiting submission") + '</span><h3>' + esc(item.title) + '</h3></div><span class="muted small-text">' + (item.due_at ? "Due " + esc(new Date(item.due_at).toLocaleString()) : "No due date") + '</span></div><p>' + esc(item.instructions || "No additional instructions.") + '</p>' +
+  return '<article class="panel assignment"><div class="panel-head"><div><span class="pill">' + (submitted ? (item.submitted_late ? "Submitted late" : "Submitted") : "Awaiting submission") + '</span><h3>' + esc(item.title) + '</h3></div><span class="muted small-text">' + (item.due_at ? "Due " + esc(new Date(item.due_at).toLocaleString()) : "No due date") + '</span></div><p>' + esc(dueReminder) + '</p><p>' + esc(item.instructions || "No additional instructions.") + '</p>' +
     (item.teacher ? '<small class="muted">Teacher: ' + esc(item.teacher) + '</small>' : "") +
     (rubric ? '<div class="rubric-preview"><b>Marking rubric</b><ul>'+rubric+'</ul></div>' : '') +
     (submitted ? '<div class="result-line">Score: ' + esc(item.score ?? "Pending") + ' / 100 · ' + esc(item.feedback || "No feedback yet") + (item.submitted_at?' · Submitted '+esc(new Date(item.submitted_at).toLocaleString()):'') + '</div>' :
