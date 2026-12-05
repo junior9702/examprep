@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], teacherLiveSessions: [], studentLiveSessions: [], parentLiveSessions: [], timetable: [], timetableSubstitutions: [], calendarEvents: [], announcements: [], communicationThreads: [], selectedCommunicationThread: 0, communicationMessages: [], wellbeingCases: [], myWellbeingReports: [], selectedWellbeingCase: 0, wellbeingDetail: null, quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], teacherLiveSessions: [], studentLiveSessions: [], parentLiveSessions: [], timetable: [], timetableSubstitutions: [], calendarEvents: [], announcements: [], communicationThreads: [], selectedCommunicationThread: 0, communicationMessages: [], wellbeingCases: [], myWellbeingReports: [], cbcPortfolio: [], cbcParentPortfolios: {}, cbcOutcomesBySchool: {}, cbcOutcomes: [], cbcRoster: [], cbcAssessments: [], cbcClassId: 0, selectedWellbeingCase: 0, wellbeingDetail: null, quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -73,6 +73,7 @@ async function refresh() {
       ]);
       Object.assign(state, { stats, assignments, materials, practiceCourses, studentExams, studentLiveSessions });
       state.myWellbeingReports = await request("/api/wellbeing/my-reports");
+      state.cbcPortfolio = await request("/api/student/competencies");
     } else if (role === "teacher") {
       const [stats, assignments, materials, courses, attendanceClasses, teacherLiveSessions] = await Promise.all([
         request("/api/teacher/dashboard"), request("/api/teacher/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/teacher/classes"), request("/api/teacher/live-sessions")
@@ -83,12 +84,15 @@ async function refresh() {
       const [parentStudents, parentCommunicationOptions] = await Promise.all([request("/api/parent/students"), request("/api/parent/communication-options")]);
       Object.assign(state, { parentStudents, parentCommunicationOptions });
       state.myWellbeingReports = await request("/api/wellbeing/my-reports");
+      const portfolios = {};
+      await Promise.all(parentStudents.map(async child => { portfolios[child.id] = await request("/api/parent/students/" + child.id + "/competencies"); }));
+      state.cbcParentPortfolios = portfolios;
     } else if (role === "administrator") {
-      const [stats, users, courses, assignments, materials, schools, attendanceClasses, teacherLiveSessions] = await Promise.all([
+      const [stats, users, courses, assignments, materials, schools, attendanceClasses, teacherLiveSessions, wellbeingCases] = await Promise.all([
         request("/api/admin/overview"), request("/api/admin/users"), request("/api/admin/courses"),
-        request("/api/teacher/assignments"), request("/api/files?purpose=study_material"), request("/api/admin/schools"), request("/api/teacher/classes"), request("/api/teacher/live-sessions")
+        request("/api/teacher/assignments"), request("/api/files?purpose=study_material"), request("/api/admin/schools"), request("/api/teacher/classes"), request("/api/teacher/live-sessions"), request("/api/admin/wellbeing/cases")
       ]);
-      const gradingScales = {}, academicTerms = {};
+      const gradingScales = {}, academicTerms = {}, cbcOutcomesBySchool = {};
       await Promise.all(schools.map(async school => {
         const [grading, terms] = await Promise.all([
           request("/api/admin/schools/" + school.id + "/grading-scale").catch(() => ({bands:[]})),
@@ -96,8 +100,9 @@ async function refresh() {
         ]);
         gradingScales[school.id] = grading.bands || [];
         academicTerms[school.id] = terms;
+        cbcOutcomesBySchool[school.id] = await request("/api/admin/schools/" + school.id + "/competencies").catch(() => []);
       }));
-      Object.assign(state, { stats, users: users.users || [], courses, assignments, materials, schools, attendanceClasses, teacherLiveSessions, wellbeingCases, gradingScales, academicTerms });
+      Object.assign(state, { stats, users: users.users || [], courses, assignments, materials, schools, attendanceClasses, teacherLiveSessions, wellbeingCases, gradingScales, academicTerms, cbcOutcomesBySchool });
     } else {
       state.error = "This dashboard is not available for the current account role.";
     }
@@ -113,11 +118,11 @@ async function refresh() {
 
 function shell(content) {
   const nav = [["dashboard","Overview"],["announcements","Announcements"]];
-  if (user.role === "student") nav.push(["wellbeing","Wellbeing & support"],["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"],["live-classroom","Live classroom"],["timetable","Timetable"]);
-  if (user.role === "parent") nav.push(["wellbeing","Wellbeing & support"],["parent","My children"],["timetable","Timetable"],["communication","Messages"]);
-  if (user.role === "teacher") nav.push(["wellbeing","Safeguarding cases"],["communication","Messages"],["teaching","Teaching workspace"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
+  if (user.role === "student") nav.push(["competencies","CBC portfolio"],["wellbeing","Wellbeing & support"],["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"],["live-classroom","Live classroom"],["timetable","Timetable"]);
+  if (user.role === "parent") nav.push(["competencies","CBC portfolios"],["wellbeing","Wellbeing & support"],["parent","My children"],["timetable","Timetable"],["communication","Messages"]);
+  if (user.role === "teacher") nav.push(["competencies","CBC assessment"],["wellbeing","Safeguarding cases"],["communication","Messages"],["teaching","Teaching workspace"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
   nav.push(["assignments","Assignments"],["materials","Study materials"]);
-  if (user.role === "administrator") nav.push(["wellbeing","Safeguarding cases"],["communication","Messages"],["people","Users & courses"],["schools","School management"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
+  if (user.role === "administrator") nav.push(["competencies","CBC outcomes"],["wellbeing","Safeguarding cases"],["communication","Messages"],["people","Users & courses"],["schools","School management"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
   root.innerHTML = '<div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark small">EP</span><span>ExamPrep <b>Kenya</b></span></div><div class="side-caption">WORKSPACE</div><nav>' +
     nav.map(([id,label]) => '<button class="nav-item ' + (tab === id ? "active" : "") + '" data-tab="' + id + '">' + label + '</button>').join("") +
     '</nav><div class="sidebar-bottom"><div class="user-mini"><div class="avatar">' + esc((user.full_name || "U").slice(0,1).toUpperCase()) + '</div><div><b>' + esc(user.full_name) + '</b><small>' + esc(roleName(user.role)) + '</small></div></div><button class="nav-item" id="logout">Sign out</button></div></aside>' +
@@ -126,7 +131,7 @@ function shell(content) {
   document.querySelector("#logout").addEventListener("click", () => { token=""; user=null; localStorage.removeItem("examprep_token"); localStorage.removeItem("examprep_user"); authView(); });
 }
 
-function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", exams:"Examination management", reports:"Class performance reports", analytics:"Examination analytics", parent:"Parent portal", announcements:"Announcements", wellbeing:"Student wellbeing & safeguarding", "live-classroom":"Live classroom", timetable:"Class timetable" })[tab] || "Dashboard"; }
+function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", exams:"Examination management", reports:"Class performance reports", analytics:"Examination analytics", parent:"Parent portal", announcements:"Announcements", wellbeing:"Student wellbeing & safeguarding", competencies:"CBC competencies & learner portfolios", "live-classroom":"Live classroom", timetable:"Class timetable" })[tab] || "Dashboard"; }
 function statCard(label, value) { return '<article class="stat-card"><span>' + esc(label) + '</span><strong>' + esc(value ?? 0) + '</strong></article>'; }
 function fileCard(file) {
   return '<article class="file-card"><div class="file-icon">FILE</div><div class="file-info"><b>' + esc(file.original_name) + '</b><small>' + Math.max(1, Math.round((file.size_bytes || 0)/1024)) + ' KB</small></div><button class="secondary" data-download="' + file.id + '">Download</button></article>';
@@ -235,6 +240,35 @@ function announcementsWorkspace() {
 }
 
 
+
+function competencyWorkspace() {
+  const levelLabel = x => ({exceeding:"Exceeding expectations",meeting:"Meeting expectations",approaching:"Approaching expectations",emerging:"Emerging"}[x] || x);
+  const portfolio = user.role === "parent" ? state.cbcParentPortfolios : null;
+  if (user.role === "student") {
+    const rows = state.cbcPortfolio || [];
+    return '<div class="section-heading"><div><h2>My CBC learner portfolio</h2><p>Evidence of skills, knowledge and learning progress recorded by your teachers.</p></div></div>' +
+      (rows.length ? '<div class="panel"><div class="table-wrap"><table><thead><tr><th>Learning area</th><th>Strand / sub-strand</th><th>Achievement</th><th>Evidence</th><th>Teacher</th><th>Date</th></tr></thead><tbody>' +
+      rows.map(x=>'<tr><td>'+esc(x.learning_area)+'</td><td>'+esc(x.strand)+(x.sub_strand?' · '+esc(x.sub_strand):'')+'<small>'+esc(x.outcome)+'</small></td><td><span class="pill">'+esc(levelLabel(x.achievement_level))+'</span></td><td>'+esc(x.evidence)+'</td><td>'+esc(x.teacher_name)+'</td><td>'+esc(x.assessed_on)+'</td></tr>').join('') +
+      '</tbody></table></div></div>' : '<div class="empty">Your CBC portfolio is waiting for teachers to record learning evidence.</div>');
+  }
+  if (user.role === "parent") {
+    const children = state.parentStudents || [];
+    return '<div class="section-heading"><div><h2>CBC learner portfolios</h2><p>Review competency progress and evidence for learners linked to your account.</p></div></div>' +
+      (children.map(child=>{const rows=(portfolio||{})[child.id]||[];return '<section class="panel"><h3>'+esc(child.full_name)+'</h3>'+(rows.length?'<div class="table-wrap"><table><thead><tr><th>Learning area</th><th>Outcome</th><th>Achievement</th><th>Evidence</th><th>Date</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.learning_area)+'</td><td>'+esc(x.outcome)+'</td><td>'+esc(levelLabel(x.achievement_level))+'</td><td>'+esc(x.evidence)+'</td><td>'+esc(x.assessed_on)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="muted">No competency evidence has been recorded yet.</p>')+'</section>';}).join('') || '<div class="empty">No linked learners found.</div>');
+  }
+  if (user.role === "administrator") {
+    const schools=state.schools||[];
+    return '<div class="section-heading"><div><h2>Curriculum outcomes</h2><p>Configure school-specific CBC learning outcomes by class level and learning area.</p></div></div>' +
+      schools.map(s=>'<section class="panel"><h3>'+esc(s.name)+' · '+esc(s.code)+'</h3><form class="cbc-outcome-form" data-cbc-school="'+s.id+'"><div class="form-grid"><label>Class level<input name="class_level" required placeholder="Grade 4 / Form 1"></label><label>Learning area<input name="learning_area" required placeholder="Mathematics"></label><label>Strand<input name="strand" placeholder="Numbers"></label><label>Sub-strand<input name="sub_strand" placeholder="Whole numbers"></label></div><label>Learning outcome<textarea name="outcome" minlength="8" required placeholder="Describe the expected learner knowledge, skill or competency"></textarea></label><button class="primary">Add CBC outcome</button></form>' +
+      ((state.cbcOutcomesBySchool||{})[s.id]||[]).map(x=>'<article class="review-row"><div><b>'+esc(x.class_level)+' · '+esc(x.learning_area)+'</b><small>'+esc(x.strand)+(x.sub_strand?' / '+esc(x.sub_strand):'')+' — '+esc(x.outcome)+'</small></div></article>').join('')+'</section>').join('') || '<div class="empty">Register a school before adding CBC outcomes.</div>';
+  }
+  const classes=state.attendanceClasses||[];
+  const outcomes=state.cbcOutcomes||[];
+  const roster=state.cbcRoster||[];
+  return '<div class="section-heading"><div><h2>CBC assessment workspace</h2><p>Record observable learner evidence against configured curriculum outcomes.</p></div></div>' +
+    '<section class="panel"><label>Class / stream<select id="cbc-class"><option value="">Choose a class</option>'+classes.map(x=>'<option value="'+x.id+'" '+(Number(state.cbcClassId)===x.id?'selected':'')+'>'+esc(x.school_name)+' · '+esc(x.name)+' '+esc(x.stream||'')+' · '+esc(x.academic_year)+'</option>').join('')+'</select></label><button class="primary" id="load-cbc-class">Load outcomes and learners</button></section>' +
+    (state.cbcClassId?'<section class="panel"><h3>Assess a learner</h3>'+(outcomes.length?'<form id="cbc-assessment-form"><label>Learner<select name="student_id" required><option value="">Choose learner</option>'+roster.map(x=>'<option value="'+x.id+'">'+esc(x.full_name)+'</option>').join('')+'</select></label><label>Learning outcome<select name="outcome_id" required><option value="">Choose outcome</option>'+outcomes.map(x=>'<option value="'+x.id+'">'+esc(x.learning_area)+' · '+esc(x.strand)+' · '+esc(x.outcome)+'</option>').join('')+'</select></label><div class="form-grid"><label>Achievement level<select name="achievement_level"><option value="emerging">Emerging</option><option value="approaching">Approaching expectations</option><option value="meeting">Meeting expectations</option><option value="exceeding">Exceeding expectations</option></select></label><label>Assessment date<input type="date" name="assessed_on" value="'+new Date().toISOString().slice(0,10)+'"></label></div><label>Evidence / teacher observation<textarea name="evidence" required minlength="5" placeholder="Describe what the learner demonstrated, produced or explained"></textarea></label><button class="primary">Save learner evidence</button></form>':'<p class="muted">No outcomes are configured for this class level. Ask an administrator to add CBC outcomes first.</p>')+'</section>' : '');
+}
 function wellbeingWorkspace() {
   const categories = ["bullying","safety","mental_wellbeing","health_concern","neglect","harassment","other"];
   let html = '<div class="section-heading"><div><h2>Student wellbeing & safeguarding</h2><p>Confidential reporting and carefully restricted follow-up.</p></div></div>';
@@ -377,6 +411,8 @@ function render() {
     html = communicationWorkspace();
   } else if (tab === "wellbeing" && ["student","parent","teacher","administrator"].includes(user.role)) {
     html = wellbeingWorkspace();
+  } else if (tab === "competencies" && ["student","parent","teacher","administrator"].includes(user.role)) {
+    html = competencyWorkspace();
   } else if (tab === "timetable" && ["student","teacher","administrator","parent"].includes(user.role)) {
     html = timetableWorkspace();
   } else if (tab === "live-classroom" && ["student","teacher","administrator"].includes(user.role)) {
