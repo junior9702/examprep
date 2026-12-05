@@ -46,6 +46,7 @@ with TestClient(app) as client:
         )
         db.add(admin)
         db.commit()
+        admin_id = admin.id
 
     login = client.post("/api/auth/login", json={
         "email": "admin@example.com",
@@ -1110,7 +1111,7 @@ with TestClient(app) as client:
         student_record = db.query(models.User).filter_by(email="student@example.com").first()
         parent_record = db.query(models.User).filter_by(email="parent@example.com").first()
         teacher_record = db.query(models.User).filter_by(email="teacher@example.com").first()
-        school = models.School(name="Communication Test School", code="COMMS-TEST", county="Migori", created_by=admin.id)
+        school = models.School(name="Communication Test School", code="COMMS-TEST", county="Migori", created_by=admin_id)
         db.add(school)
         db.flush()
         school_class = models.SchoolClass(school_id=school.id, name="Grade 8", stream="A", academic_year="2026")
