@@ -496,3 +496,14 @@ class SafeguardingCaseEvent(Base):
     event_type: Mapped[str] = mapped_column(String(40))
     details: Mapped[str] = mapped_column(String(500), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+ 
+class SafeguardingReferral(Base):
+    __tablename__ = "safeguarding_referrals"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("safeguarding_cases.id"), index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    referral_type: Mapped[str] = mapped_column(String(40))
+    destination: Mapped[str] = mapped_column(String(180))
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
