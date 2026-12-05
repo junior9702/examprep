@@ -226,10 +226,15 @@ with TestClient(app) as client:
         headers=teacher_headers,
         json={
             "title": "Algebra homework",
-            "instructions": "Explain the solution."
+            "instructions": "Explain the solution.",
+            "due_at": "2026-12-20T16:00:00Z",
+            "rubric": [
+                {"title":"Working","description":"Show each step","points":40},
+                {"title":"Correct answer","description":"Accurate final result","points":60}
+            ]
         }
     )
-    check(assignment.status_code == 201, "Teacher creates assignment")
+    check(assignment.status_code == 201 and assignment.json()["rubric_total"] == 100, "Teacher creates deadline-based assignment with a 100-point rubric")
     assignment_id = assignment.json()["id"]
 
     student_assignments = client.get(
@@ -238,8 +243,8 @@ with TestClient(app) as client:
     )
     check(
         student_assignments.status_code == 200 and
-        any(x["id"] == assignment_id for x in student_assignments.json()),
-        "Student can view assignments"
+        any(x["id"] == assignment_id and len(x["rubric"]) == 2 for x in student_assignments.json()),
+        "Student can view assignment deadline and marking rubric"
     )
 
     submission = client.post(
@@ -294,6 +299,20 @@ with TestClient(app) as client:
         headers=admin_headers
     )
     check(link.status_code == 200, "Administrator links parent and student")
+    parent_assignments = client.get(
+        f"/api/parent/students/{student_record['id']}/assignments",
+        headers=parent_headers
+    )
+    check(
+        parent_assignments.status_code == 200
+        and any(item["id"] == assignment_id for item in parent_assignments.json()),
+        "Linked parent can track learner homework submission and grading"
+    )
+    unlinked_assignments = client.get(
+        f"/api/parent/students/{teacher_id}/assignments", headers=parent_headers
+    )
+    check(unlinked_assignments.status_code == 404,
+          "Parent cannot access assignment progress for an unlinked account")
 
     linked_students = client.get("/api/parent/students", headers=parent_headers)
     check(
