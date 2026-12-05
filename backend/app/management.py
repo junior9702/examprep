@@ -153,6 +153,43 @@ def admin_courses(
     ]
 
 
+@router.get("/api/admin/courses/{course_id}/review")
+def course_content_review(
+    course_id: int,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    course = db.get(models.Course, course_id)
+    if not course:
+        raise HTTPException(404, "Course not found")
+
+    lessons = db.scalars(
+        select(models.Lesson).where(
+            models.Lesson.course_id == course_id,
+            models.Lesson.is_published.is_(False)
+        ).order_by(models.Lesson.position, models.Lesson.id)
+    ).all()
+
+    questions = db.scalars(
+        select(models.Question).where(
+            models.Question.course_id == course_id,
+            models.Question.is_published.is_(False)
+        ).order_by(models.Question.id.desc())
+    ).all()
+
+    return {
+        "course_id": course.id,
+        "lessons": [
+            {"id": item.id, "title": item.title, "lesson_type": item.lesson_type, "position": item.position}
+            for item in lessons
+        ],
+        "questions": [
+            {"id": item.id, "prompt": item.prompt, "difficulty": item.difficulty}
+            for item in questions
+        ]
+    }
+
+
 @router.patch("/api/admin/lessons/{lesson_id}/publish")
 def publish_lesson(
     lesson_id: int,
