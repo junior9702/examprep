@@ -96,3 +96,12 @@
   .attendance-row { grid-template-columns: 1fr; }
   .attendance-row input, .attendance-row button { grid-column: auto; }
 }
+
+
+/* Parent learning portal */
+.parent-child-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.parent-child-card { display: grid; justify-items: start; gap: 8px; }
+.parent-child-card h3, .parent-child-card p { margin: 0; }
+.parent-child-card .primary { margin-top: 8px; }
+.parent-report { margin-top: 22px; }
+.parent-report h4 { margin: 22px 0 8px; }
