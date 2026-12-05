@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -92,7 +92,7 @@ async function refresh() {
 
 function shell(content) {
   const nav = [["dashboard","Overview"]];
-  if (user.role === "student") nav.push(["practice","Practice exams"]);
+  if (user.role === "student") nav.push(["learning","Learning centre"],["practice","Practice exams"]);
   nav.push(["assignments","Assignments"],["materials","Study materials"]);
   if (user.role === "administrator") nav.push(["people","Users & courses"]);
   root.innerHTML = '<div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark small">EP</span><span>ExamPrep <b>Kenya</b></span></div><div class="side-caption">WORKSPACE</div><nav>' +
@@ -103,7 +103,7 @@ function shell(content) {
   document.querySelector("#logout").addEventListener("click", () => { token=""; user=null; localStorage.removeItem("examprep_token"); localStorage.removeItem("examprep_user"); authView(); });
 }
 
-function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", assignments:"Assignments", materials:"Study materials", people:"Platform management" })[tab] || "Dashboard"; }
+function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", assignments:"Assignments", materials:"Study materials", people:"Platform management" })[tab] || "Dashboard"; }
 function statCard(label, value) { return '<article class="stat-card"><span>' + esc(label) + '</span><strong>' + esc(value ?? 0) + '</strong></article>'; }
 function fileCard(file) {
   return '<article class="file-card"><div class="file-icon">FILE</div><div class="file-info"><b>' + esc(file.original_name) + '</b><small>' + Math.max(1, Math.round((file.size_bytes || 0)/1024)) + ' KB</small></div><button class="secondary" data-download="' + file.id + '">Download</button></article>';
@@ -143,6 +143,22 @@ function render() {
   bindActions();
 }
 
+function learningCentre() {
+  const courses = state.practiceCourses || [];
+  let html = '<div class="welcome"><div><p class="eyebrow">PERSONALISED LEARNING</p><h2>Learn one topic at a time.</h2><p>Work through structured lessons, track your progress and return whenever you are ready.</p></div><div class="welcome-symbol">✦</div></div>';
+  html += '<div class="panel"><h3>Your subjects</h3><div class="practice-picker"><select id="learning-course"><option value="">Choose a subject</option>' + courses.map(c => '<option value="' + c.id + '" ' + (Number(state.learningCourse)===c.id?'selected':'') + '>' + esc(c.category) + ' · ' + esc(c.subject) + ' — ' + esc(c.title) + '</option>').join('') + '</select><button class="primary" id="load-lessons">Open learning plan</button></div>';
+  if (!courses.length) html += '<p class="muted">No published subjects are available yet.</p>';
+  html += '</div>';
+  if (state.learningCourse && state.learningLessons.length) {
+    const done = new Set(state.lessonProgress);
+    const completed = state.learningLessons.filter(l => done.has(l.id)).length;
+    const percent = Math.round(completed * 100 / state.learningLessons.length);
+    html += '<div class="panel"><div class="panel-head"><div><h3>Learning progress</h3><p class="muted">' + completed + ' of ' + state.learningLessons.length + ' lessons completed</p></div><strong>' + percent + '%</strong></div><div class="progress-track"><span style="width:' + percent + '%"></span></div></div>';
+    html += state.learningLessons.map((lesson,i) => '<article class="panel lesson-card"><div class="panel-head"><div><span class="pill">' + esc(lesson.lesson_type) + '</span><h3>' + (i+1) + '. ' + esc(lesson.title) + '</h3></div>' + (done.has(lesson.id) ? '<span class="pill">Completed</span>' : '<span class="muted small-text">In progress</span>') + '</div>' + (lesson.lesson_type === "video" && lesson.media_url ? '<div class="lesson-media"><a href="' + esc(lesson.media_url) + '" target="_blank" rel="noopener">Open lesson video</a></div>' : '') + '<div class="lesson-body">' + esc(lesson.body).replace(/\n/g,"<br>") + '</div>' + (done.has(lesson.id) ? '<button class="secondary" data-lesson-progress="' + lesson.id + '" data-completed="false">Mark as not complete</button>' : '<button class="primary" data-lesson-progress="' + lesson.id + '" data-completed="true">Mark lesson complete</button>') + '</article>').join("");
+  } else if (state.learningCourse) html += '<div class="empty">No published lessons are available for this subject yet.</div>';
+  return html;
+}
+
 function practiceCentre() {
   const courses = state.practiceCourses || [];
   let html = '<div class="welcome"><div><p class="eyebrow">EXAM PRACTICE CENTRE</p><h2>Train with purpose.</h2><p>Choose a published course, answer the questions and submit your attempt for instant marking.</p></div><div class="welcome-symbol">✎</div></div>';
@@ -177,6 +193,28 @@ async function bindActions() {
   document.querySelectorAll("[data-download]").forEach((button) => button.addEventListener("click", async () => {
     try { const result = await request("/api/files/" + button.dataset.download + "/signed-url"); window.open(result.url, "_blank", "noopener"); }
     catch (error) { state.error = error.message; render(); }
+  }));
+  const loadLessons = document.querySelector("#load-lessons");
+  if (loadLessons) loadLessons.addEventListener("click", async () => {
+    const courseId = Number(document.querySelector("#learning-course").value);
+    if (!courseId) { state.error = "Choose a subject first."; render(); return; }
+    try {
+      const [lessons, progress] = await Promise.all([
+        request("/api/courses/" + courseId + "/lessons"),
+        request("/api/student/courses/" + courseId + "/progress")
+      ]);
+      state.learningCourse = courseId; state.learningLessons = lessons; state.lessonProgress = progress.completed_lesson_ids || [];
+      render();
+    } catch (error) { state.error = error.message; render(); }
+  });
+  document.querySelectorAll("[data-lesson-progress]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      const completed = button.dataset.completed === "true";
+      await request("/api/progress/lessons/" + button.dataset.lessonProgress, { method:"PUT", body:JSON.stringify({ completed }) });
+      state.lessonProgress = completed ? [...new Set([...state.lessonProgress, Number(button.dataset.lessonProgress)])] : state.lessonProgress.filter(id => id !== Number(button.dataset.lessonProgress));
+      state.stats = await request("/api/student/dashboard");
+      render();
+    } catch (error) { state.error = error.message; render(); }
   }));
   const loadPractice = document.querySelector("#load-practice");
   if (loadPractice) loadPractice.addEventListener("click", async () => {
