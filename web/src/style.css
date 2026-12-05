@@ -54,3 +54,21 @@
   .lesson-create-form { padding: 14px; }
   .lesson-card .panel-head { align-items: flex-start; }
 }
+
+
+.review-panel { display: grid; gap: 14px; }
+.review-panel h4 { margin: 8px 0 0; }
+.review-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line, #e5e7eb);
+}
+.review-row > div { min-width: 0; }
+.review-row b { display: block; overflow-wrap: anywhere; }
+.review-row small { display: block; margin-top: 4px; color: var(--muted, #64748b); }
+@media (max-width: 600px) {
+  .review-row { align-items: flex-start; flex-direction: column; }
+}
