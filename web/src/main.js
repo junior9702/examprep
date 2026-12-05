@@ -708,7 +708,8 @@ async function bindActions() {
         request("/api/parent/students/" + state.parentStudentId + "/term-report-cards"),
         request("/api/parent/students/" + state.parentStudentId + "/exams"),
         request("/api/parent/students/" + state.parentStudentId + "/assignments"),
-        request("/api/parent/students/" + state.parentStudentId + "/live-sessions"),\n        request("/api/parent/students/" + state.parentStudentId + "/study-plan")
+        request("/api/parent/students/" + state.parentStudentId + "/live-sessions"),
+        request("/api/parent/students/" + state.parentStudentId + "/study-plan")
       ]);
       state.parentPerformance = performance; state.parentAttendance = attendance; state.parentReportCards = reportCards; state.parentTermReportCards = termReportCards; state.parentExams = parentExams; state.parentAssignments=parentAssignments; state.parentLiveSessions=parentLiveSessions; state.parentStudyPlan=parentStudyPlan; state.parentExamResult = null;
       tab = "parent"; render();
