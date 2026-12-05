@@ -966,6 +966,29 @@ def list_exam_papers(exam_id: int, db: Session = Depends(get_db),
     return [exam_paper_data(paper, teacher) for paper, teacher in rows]
 
 
+@router.get("/api/exam-papers/{paper_id}/marks")
+def list_exam_paper_marks(paper_id: int, db: Session = Depends(get_db),
+                          actor: models.User = Depends(require_roles("teacher", "administrator"))):
+    paper = db.get(models.ExamPaper, paper_id)
+    if not paper:
+        raise HTTPException(404, "Exam paper not found")
+    exam = db.get(models.SchoolExam, paper.exam_id)
+    exam_access(exam.class_id, actor, db)
+    if actor.role == "teacher" and paper.teacher_id != actor.id:
+        raise HTTPException(403, "Only the assigned subject teacher can view this mark sheet")
+    rows = db.execute(select(models.User, models.ExamMark).join(
+        models.SchoolEnrollment, models.SchoolEnrollment.student_id == models.User.id
+    ).outerjoin(models.ExamMark, (models.ExamMark.student_id == models.User.id) &
+                (models.ExamMark.paper_id == paper_id))
+      .where(models.SchoolEnrollment.class_id == exam.class_id,
+             models.User.role == "student", models.User.is_active.is_(True))
+      .order_by(models.User.full_name)).all()
+    return [{"student_id":student.id,"student_name":student.full_name,
+             "score":mark.score if mark else None,
+             "teacher_comment":mark.teacher_comment if mark else ""}
+            for student,mark in rows]
+
+
 @router.post("/api/exam-papers/{paper_id}/marks/{student_id}")
 def save_exam_mark(paper_id: int, student_id: int, data: ExamMarkUpdate,
                    db: Session = Depends(get_db),
