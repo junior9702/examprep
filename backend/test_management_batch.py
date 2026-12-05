@@ -359,6 +359,21 @@ with TestClient(app) as client:
         "Class listing reports enrolment and teacher totals"
     )
 
+    teacher_classes = client.get("/api/teacher/classes", headers=teacher_headers)
+    check(
+        teacher_classes.status_code == 200
+        and any(item["id"] == class_id for item in teacher_classes.json()),
+        "Teacher sees only their assigned school classes"
+    )
+    class_students = client.get(
+        f"/api/classes/{class_id}/students", headers=teacher_headers
+    )
+    check(
+        class_students.status_code == 200
+        and class_students.json()[0]["id"] == student_record["id"],
+        "Assigned teacher can retrieve the class student roster"
+    )
+
     # Class attendance is restricted to assigned teachers and administrators.
     attendance = client.post(
         f"/api/classes/{class_id}/attendance", headers=teacher_headers,
