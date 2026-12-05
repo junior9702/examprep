@@ -30,6 +30,10 @@ class CaseUpdate(BaseModel):
     assigned_to: int | None = Field(default=None, gt=0)
 class NoteCreate(BaseModel):
     note: str = Field(min_length=3, max_length=5000)
+class ReferralCreate(BaseModel):
+    referral_type: str = Field(pattern="^(school_counsellor|health_provider|child_protection|emergency_services|other)$")
+    destination: str = Field(min_length=2, max_length=180)
+    reason: str = Field(min_length=5, max_length=5000)
 
 def event(db, case_id, actor_id, event_type, details=""):
     db.add(models.SafeguardingCaseEvent(case_id=case_id, actor_id=actor_id, event_type=event_type, details=details[:500]))
@@ -98,6 +102,8 @@ def case_detail(case_id: int, db: Session = Depends(get_db), user: models.User =
     result = case_summary(row, db)
     notes = db.scalars(select(models.SafeguardingCaseNote).where(models.SafeguardingCaseNote.case_id == row.id).order_by(models.SafeguardingCaseNote.created_at.asc())).all()
     result["internal_notes"] = [{"id": n.id, "author": db.get(models.User, n.author_id).full_name, "note": n.note, "created_at": n.created_at} for n in notes]
+    referrals = db.scalars(select(models.SafeguardingReferral).where(models.SafeguardingReferral.case_id == row.id).order_by(models.SafeguardingReferral.created_at.asc())).all()
+    result["referrals"] = [{"id": x.id, "referral_type": x.referral_type, "destination": x.destination, "reason": x.reason, "created_by": db.get(models.User, x.created_by).full_name, "created_at": x.created_at} for x in referrals]
     return result
 
 @router.patch("/api/admin/wellbeing/cases/{case_id}")
@@ -131,3 +137,17 @@ def case_history(case_id: int, db: Session = Depends(get_db), user: models.User 
     if not row or not can_manage(row, user, db): raise HTTPException(404, "Case not found")
     rows = db.scalars(select(models.SafeguardingCaseEvent).where(models.SafeguardingCaseEvent.case_id == row.id).order_by(models.SafeguardingCaseEvent.created_at.asc())).all()
     return [{"id": x.id, "event_type": x.event_type, "details": x.details, "actor": db.get(models.User, x.actor_id).full_name, "created_at": x.created_at} for x in rows]
+
+ 
+@router.post("/api/wellbeing/cases/{case_id}/referrals", status_code=201)
+def create_referral(case_id: int, data: ReferralCreate, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    row = db.get(models.SafeguardingCase, case_id)
+    if not row or not can_manage(row, user, db): raise HTTPException(404, "Case not found")
+    referral = models.SafeguardingReferral(case_id=row.id, created_by=user.id,
+        referral_type=data.referral_type, destination=data.destination.strip(), reason=data.reason.strip())
+    db.add(referral)
+    if row.status in ("open", "reviewing"): row.status = "referred"
+    row.updated_at = datetime.now(timezone.utc)
+    event(db, row.id, user.id, "referral_created", data.referral_type + " referral to " + data.destination.strip())
+    db.commit(); db.refresh(referral)
+    return {"id": referral.id, "status": row.status, "created_at": referral.created_at}
