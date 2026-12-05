@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], teacherLiveSessions: [], studentLiveSessions: [], parentLiveSessions: [], quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], teacherLiveSessions: [], studentLiveSessions: [], parentLiveSessions: [], announcements: [], quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -98,12 +98,13 @@ async function refresh() {
     } else {
       state.error = "This dashboard is not available for the current account role.";
     }
+    state.announcements = await request("/api/announcements");
   } catch (error) { state.error = error.message; }
   render();
 }
 
 function shell(content) {
-  const nav = [["dashboard","Overview"]];
+  const nav = [["dashboard","Overview"],["announcements","Announcements"]];
   if (user.role === "student") nav.push(["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"],["live-classroom","Live classroom"]);
   if (user.role === "parent") nav.push(["parent","My children"]);
   if (user.role === "teacher") nav.push(["teaching","Teaching workspace"],["live-classroom","Live classroom"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
@@ -117,7 +118,7 @@ function shell(content) {
   document.querySelector("#logout").addEventListener("click", () => { token=""; user=null; localStorage.removeItem("examprep_token"); localStorage.removeItem("examprep_user"); authView(); });
 }
 
-function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", exams:"Examination management", reports:"Class performance reports", analytics:"Examination analytics", parent:"Parent portal", "live-classroom":"Live classroom" })[tab] || "Dashboard"; }
+function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", exams:"Examination management", reports:"Class performance reports", analytics:"Examination analytics", parent:"Parent portal", announcements:"Announcements", "live-classroom":"Live classroom" })[tab] || "Dashboard"; }
 function statCard(label, value) { return '<article class="stat-card"><span>' + esc(label) + '</span><strong>' + esc(value ?? 0) + '</strong></article>'; }
 function fileCard(file) {
   return '<article class="file-card"><div class="file-icon">FILE</div><div class="file-info"><b>' + esc(file.original_name) + '</b><small>' + Math.max(1, Math.round((file.size_bytes || 0)/1024)) + ' KB</small></div><button class="secondary" data-download="' + file.id + '">Download</button></article>';
@@ -211,6 +212,20 @@ function examinationAnalyticsWorkspace() {
   return html;
 }
 
+
+function announcementsWorkspace() {
+  const rows = state.announcements || [];
+  let html = '<div class="section-heading"><div><h2>School announcements</h2><p>Important updates for your school and classes. Unread notices are marked clearly.</p></div><span class="pill">'+rows.filter(item=>!item.is_read).length+' unread</span></div>';
+  if (["teacher","administrator"].includes(user.role)) {
+    const targets = user.role === "administrator"
+      ? '<label>School<select name="school_id" required><option value="">Choose school</option>'+(state.schools||[]).map(item=>'<option value="'+item.id+'">'+esc(item.name)+'</option>').join('')+'</select></label><label>Class (optional)<select name="class_id"><option value="">Whole school</option>'+(state.attendanceClasses||[]).map(item=>'<option value="'+item.id+'">'+esc(item.school_name+' · '+item.name+(item.stream?' '+item.stream:''))+'</option>').join('')+'</select></label>'
+      : '<label>Class<select name="class_id" required><option value="">Choose assigned class</option>'+(state.attendanceClasses||[]).map(item=>'<option value="'+item.id+'">'+esc(item.school_name+' · '+item.name+(item.stream?' '+item.stream:''))+'</option>').join('')+'</select></label>';
+    html += '<form id="announcement-form" class="panel create-panel"><h3>Publish an announcement</h3>'+targets+'<label>Title<input name="title" required minlength="3" maxlength="180"></label><label>Message<textarea name="body" rows="5" required maxlength="10000"></textarea></label><button class="primary">Publish announcement</button></form>';
+  }
+  html += rows.length ? rows.map(item=>'<article class="panel announcement-card"><div class="panel-head"><div><span class="pill">'+(item.class_id?'Class notice':'School-wide')+'</span><h3>'+esc(item.title)+'</h3><small class="muted">'+esc(item.school_name)+(item.class_name?' · '+esc(item.class_name):'')+' · '+esc(item.author_name)+'</small></div><span class="tiny">'+esc(new Date(item.published_at).toLocaleString())+'</span></div><p>'+esc(item.body)+'</p><div class="form-actions">'+(item.is_read?'<span class="pill">Read</span>':'<button class="secondary" data-read-announcement="'+item.id+'">Mark as read</button>')+'</div></article>').join('') : '<div class="empty">There are no announcements for your school or classes yet.</div>';
+  return html;
+}
+
 function liveClassroomWorkspace() {
   if (user.role === "student") {
     const rows = state.studentLiveSessions || [];
@@ -279,6 +294,8 @@ function render() {
     html = practiceCentre();
   } else if (tab === "exam-results" && user.role === "student") {
     html = studentExamResultsWorkspace();
+  } else if (tab === "announcements") {
+    html = announcementsWorkspace();
   } else if (tab === "live-classroom" && ["student","teacher","administrator"].includes(user.role)) {
     html = liveClassroomWorkspace();
   } else if (tab === "attendance" && ["teacher","administrator"].includes(user.role)) {
@@ -351,6 +368,8 @@ function parentWorkspace() {
       '<h4>Approved term report cards</h4>' + ((state.parentTermReportCards || []).length ? state.parentTermReportCards.map(item => '<div class="review-row"><div><b>' + esc(item.term_name) + ' · ' + esc(item.academic_year) + '</b><small>Approved ' + esc(item.approved_at ? new Date(item.approved_at).toLocaleDateString() : '') + '</small></div><button class="secondary" data-parent-term-card="' + item.id + '">View / print</button></div>').join('') : '<p class="muted">No approved term report cards have been released yet.</p>') +
             '<h4>Published examination results</h4>' + ((state.parentExams || []).length ? state.parentExams.map(item => '<div class="review-row"><div><b>' + esc(item.title) + '</b><small>' + esc(item.exam_type) + ' · ' + esc(item.class_name) + ' · ' + esc(item.academic_year) + '</small></div><button class="secondary" data-parent-exam-result="' + item.id + '">View result slip</button></div>').join('') : '<p class="muted">No published examination results are available yet.</p>') +
       (state.parentExamResult ? examResultSlip(state.parentExamResult, true) : '') +
+      '<h4>School announcements</h4>' + ((state.announcements || []).length ? state.announcements.map(item => '<div class="review-row"><div><b>'+esc(item.title)+'</b><small>'+esc(item.school_name)+(item.class_name?' · '+esc(item.class_name):' · School-wide')+' · '+esc(item.is_read?'Read':'Unread')+'</small></div></div>').join('') : '<p class="muted">No announcements available.</p>') +
+
       '<h4>Live class schedule</h4>' + ((state.parentLiveSessions || []).length ? state.parentLiveSessions.map(item => '<div class="review-row"><div><b>'+esc(item.title)+'</b><small>'+esc(item.status)+' · '+esc(new Date(item.starts_at).toLocaleString())+' · '+esc(item.teacher_name)+'</small></div>'+(item.recording_url?'<a href="'+esc(item.recording_url)+'" target="_blank" rel="noopener noreferrer">Recording</a>':'')+'</div>').join('') : '<p class="muted">No live class schedule loaded for this learner.</p>') +
             '<h4>Attendance history</h4><p class="tiny muted">' + present + ' present or late · ' + attendance.filter(item => item.status === 'absent').length + ' absent · ' + attendance.filter(item => item.status === 'excused').length + ' excused</p>' +
       (attendance.length ? attendance.map(item => '<div class="review-row"><div><b>' + esc(item.attendance_date) + ' · ' + esc(item.status) + '</b><small>' + esc(item.school_name) + ' · ' + esc(item.class_name) + (item.stream ? ' ' + esc(item.stream) : '') + (item.note ? ' · ' + esc(item.note) : '') + '</small></div></div>').join('') : '<p class="muted">No attendance records have been recorded yet.</p>') +
@@ -641,6 +660,28 @@ async function bindActions() {
     } catch(error) { state.error = error.message; render(); }
   });
 
+
+  const announcementForm = document.querySelector("#announcement-form");
+  if (announcementForm) announcementForm.addEventListener("submit", async event => {
+    event.preventDefault(); const data = new FormData(announcementForm);
+    const payload = {title:data.get("title"), body:data.get("body")};
+    if (user.role === "administrator") {
+      payload.school_id = Number(data.get("school_id"));
+      if (data.get("class_id")) payload.class_id = Number(data.get("class_id"));
+    } else payload.class_id = Number(data.get("class_id"));
+    try {
+      await request("/api/announcements", {method:"POST", body:JSON.stringify(payload)});
+      state.announcements = await request("/api/announcements");
+      state.message = "Announcement published."; render();
+    } catch(error) { state.error=error.message; render(); }
+  });
+  document.querySelectorAll("[data-read-announcement]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      await request("/api/announcements/"+button.dataset.readAnnouncement+"/read", {method:"POST"});
+      state.announcements = await request("/api/announcements");
+      state.message = "Announcement marked as read."; render();
+    } catch(error) { state.error=error.message; render(); }
+  }));
   const liveForm = document.querySelector("#live-session-form");
   if (liveForm) liveForm.addEventListener("submit", async event => {
     event.preventDefault(); const data = new FormData(liveForm);
