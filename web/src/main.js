@@ -73,10 +73,10 @@ async function refresh() {
       ]);
       Object.assign(state, { stats, assignments, materials, practiceCourses });
     } else if (role === "teacher") {
-      const [stats, assignments, materials] = await Promise.all([
-        request("/api/teacher/dashboard"), request("/api/teacher/assignments"), request("/api/files?purpose=study_material")
+      const [stats, assignments, materials, courses] = await Promise.all([
+        request("/api/teacher/dashboard"), request("/api/teacher/assignments"), request("/api/files?purpose=study_material"), request("/api/courses")
       ]);
-      Object.assign(state, { stats, assignments, materials });
+      Object.assign(state, { stats, assignments, materials, practiceCourses: courses });
     } else if (role === "administrator") {
       const [stats, users, courses, assignments, materials] = await Promise.all([
         request("/api/admin/overview"), request("/api/admin/users"), request("/api/admin/courses"),
@@ -93,6 +93,7 @@ async function refresh() {
 function shell(content) {
   const nav = [["dashboard","Overview"]];
   if (user.role === "student") nav.push(["learning","Learning centre"],["practice","Practice exams"]);
+  if (user.role === "teacher") nav.push(["teaching","Teaching workspace"]);
   nav.push(["assignments","Assignments"],["materials","Study materials"]);
   if (user.role === "administrator") nav.push(["people","Users & courses"]);
   root.innerHTML = '<div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark small">EP</span><span>ExamPrep <b>Kenya</b></span></div><div class="side-caption">WORKSPACE</div><nav>' +
@@ -103,7 +104,7 @@ function shell(content) {
   document.querySelector("#logout").addEventListener("click", () => { token=""; user=null; localStorage.removeItem("examprep_token"); localStorage.removeItem("examprep_user"); authView(); });
 }
 
-function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", assignments:"Assignments", materials:"Study materials", people:"Platform management" })[tab] || "Dashboard"; }
+function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management" })[tab] || "Dashboard"; }
 function statCard(label, value) { return '<article class="stat-card"><span>' + esc(label) + '</span><strong>' + esc(value ?? 0) + '</strong></article>'; }
 function fileCard(file) {
   return '<article class="file-card"><div class="file-icon">FILE</div><div class="file-info"><b>' + esc(file.original_name) + '</b><small>' + Math.max(1, Math.round((file.size_bytes || 0)/1024)) + ' KB</small></div><button class="secondary" data-download="' + file.id + '">Download</button></article>';
@@ -128,6 +129,8 @@ function render() {
       '</div><div class="section-heading"><h2>Assignment workspace</h2></div>' + assignmentManager();
   } else if (tab === "learning" && user.role === "student") {
     html = learningCentre();
+  } else if (tab === "teaching" && user.role === "teacher") {
+    html = teachingWorkspace();
   } else if (tab === "practice" && user.role === "student") {
     html = practiceCentre();
   } else if (tab === "assignments") {
@@ -143,6 +146,15 @@ function render() {
   }
   shell(html);
   bindActions();
+}
+
+function teachingWorkspace() {
+  const courses = state.practiceCourses || [];
+  let html = '<div class="welcome"><div><p class="eyebrow">TEACHER WORKSPACE</p><h2>Plan, teach and assess.</h2><p>Build lesson content and question banks for the subjects your students are learning.</p></div><div class="welcome-symbol">✎</div></div>';
+  html += '<div class="section-heading"><h2>Published courses</h2><p>Create lesson drafts and assessment questions for administrator review.</p></div>';
+  if (!courses.length) return html + '<div class="empty">No published courses are available. Ask an administrator to publish a course for your subject.</div>';
+  html += courses.map(c => '<article class="panel course-admin-card"><div class="panel-head"><div><span class="pill">' + esc(c.category) + '</span><h3>' + esc(c.subject) + ' — ' + esc(c.title) + '</h3><p class="muted">' + esc(c.description || "No course description") + '</p></div></div><form class="lesson-create-form" data-course-lesson="' + c.id + '"><h4>Create lesson draft</h4><label>Lesson title<input name="title" required maxlength="200"></label><div class="question-option-grid"><label>Content type<select name="lesson_type"><option value="notes">Lesson notes</option><option value="video">Video link</option><option value="document">Document link</option></select></label><label>Order<input name="position" type="number" min="0" value="0"></label></div><label>Lesson content<textarea name="body" rows="4" placeholder="Explain the topic, include examples and key points"></textarea></label><label>Media URL (optional)<input name="media_url" type="url"></label><button class="primary">Save lesson draft</button></form><form class="question-create-form" data-course-question="' + c.id + '"><h4>Add assessment question</h4><label>Question<textarea name="prompt" rows="2" required></textarea></label><div class="question-option-grid"><label>Option A<input name="option_a" required></label><label>Option B<input name="option_b" required></label><label>Option C<input name="option_c" required></label><label>Option D<input name="option_d" required></label></div><div class="question-option-grid"><label>Correct answer<select name="answer"><option>A</option><option>B</option><option>C</option><option>D</option></select></label><label>Difficulty<select name="difficulty"><option>easy</option><option selected>medium</option><option>hard</option></select></label></div><label>Explanation<textarea name="explanation" rows="2"></textarea></label><button class="primary">Save question draft</button></form></article>').join("");
+  return html;
 }
 
 function learningCentre() {
@@ -261,12 +273,29 @@ async function bindActions() {
         title:data.get("title"), lesson_type:data.get("lesson_type"), body:data.get("body") || "",
         media_url:data.get("media_url") || null, position:Number(data.get("position") || 0)
       }) });
-      await request("/api/admin/lessons/" + created.id + "/publish", { method:"PATCH" });
-      state.message = "Lesson created and published.";
+      if (user.role === "administrator") await request("/api/admin/lessons/" + created.id + "/publish", { method:"PATCH" });
+      state.message = user.role === "administrator" ? "Lesson created and published." : "Lesson draft saved for administrator review.";
       await refresh(); tab = "people"; render();
     } catch (error) { state.error = error.message; render(); }
   }));
   document.querySelectorAll(".question-create-form").forEach((form) => form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const courseId = Number(form.dataset.courseQuestion);
+    const button = form.querySelector("button");
+    button.disabled = true; button.textContent = "Saving question...";
+    try {
+      const created = await request("/api/admin/courses/" + courseId + "/questions", { method:"POST", body:JSON.stringify({
+        prompt:data.get("prompt"), option_a:data.get("option_a"), option_b:data.get("option_b"),
+        option_c:data.get("option_c"), option_d:data.get("option_d"), answer:data.get("answer"),
+        difficulty:data.get("difficulty"), explanation:data.get("explanation") || ""
+      }) });
+      if (user.role === "administrator") await request("/api/admin/questions/" + created.id + "/publish", { method:"PATCH" });
+      state.message = user.role === "administrator" ? "Question published." : "Question draft saved for administrator review.";
+      await refresh(); tab = user.role === "teacher" ? "teaching" : "people"; render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
+
     event.preventDefault();
     const data = new FormData(form);
     const courseId = Number(form.dataset.courseQuestion);
