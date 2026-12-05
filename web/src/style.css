@@ -159,3 +159,11 @@
 .message-bubble small{font-size:11px;color:var(--muted,#6b7280)}
 #communication-reply-form{border-top:1px solid var(--border,#e5e7eb);padding-top:12px}
 @media(max-width:760px){.communication-layout{grid-template-columns:1fr}.message-list{max-height:360px}}
+
+
+.case-description{white-space:pre-wrap;overflow-wrap:anywhere;background:#f7fafb;border:1px solid #e3eaee;border-radius:10px;padding:14px;line-height:1.65;color:#344b55}
+.case-note{border-left:3px solid #7c9baf;background:#f7fafb;padding:10px 13px;margin:10px 0;border-radius:0 9px 9px 0}
+.case-note p{white-space:pre-wrap;margin:7px 0}
+.notice.warning{background:#fff7e8;border:1px solid #f0d9a8;color:#78520b;border-radius:10px;padding:13px 15px;line-height:1.5}
+#wellbeing-report-form,#wellbeing-note-form{display:grid;gap:12px}
+#wellbeing-report-form .muted{font-size:12px;color:#667985}
