@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -126,6 +126,7 @@ function classReportsWorkspace() {
   if (state.reportCard) return reportCardWorkspace();
   return '<div class="section-heading"><div><h2>Class performance</h2><p>Review quiz averages, subject strengths, attendance and learner progress.</p></div></div>' +
     '<div class="panel"><div class="form-grid"><label>Select class<select id="report-class"><option value="">Choose a class</option>' + options + '</select></label><div class="form-actions"><button class="primary" id="load-class-report">Generate report</button></div></div></div>' +
+    (user.role === "administrator" && report ? '<div class="panel"><button class="secondary" id="load-report-card-queue">Review report cards</button></div>' + (state.adminReportCards.length ? '<div class="panel"><h3>Report-card approval queue</h3>' + state.adminReportCards.map(item => '<div class="review-row"><div><b>' + esc(item.student_name) + '</b><small>' + esc(item.academic_year) + ' · ' + esc(item.status) + (item.teacher_comment ? ' · ' + esc(item.teacher_comment) : '') + '</small></div><div class="form-actions"><button class="secondary" data-review-report-card="' + item.id + '">Review</button>' + (item.status === 'draft' ? '<button class="primary" data-approve-report-card="' + item.id + '">Approve</button>' : '<span class="pill">Approved</span>') + '</div></div>').join('') + '</div>' : '') : '') +
     (!report ? '<div class="empty">Choose a class to generate its performance report.</div>' :
       '<div class="stats-grid">' +
       statCard("Learners", report.summary.students) +
@@ -143,7 +144,7 @@ function classReportsWorkspace() {
 function reportCardWorkspace() {
   const card = state.reportCard;
   const attendance = card.summary.attendance || {};
-  return '<div class="report-actions"><button class="secondary" id="back-class-report">← Back to class report</button><button class="primary" id="print-report-card">Print / Save as PDF</button></div>' +
+  return '<div class="report-actions"><button class="secondary" id="back-class-report">← Back</button>' + (user.role === "administrator" && card.approval?.status === "draft" ? '<button class="primary" id="approve-open-report-card">Approve report card</button>' : '') + '<button class="primary" id="print-report-card">Print / Save as PDF</button></div>' +
     '<article class="panel report-card-print" id="printable-report-card">' +
     '<div class="report-card-header"><div><p class="eyebrow">EXAMPREP KENYA · STUDENT REPORT</p><h2>' + esc(card.school.name) + '</h2><p>' + esc(card.class.level || card.class.name) + ' ' + esc(card.class.stream || '') + ' · Academic year ' + esc(card.class.academic_year) + '</p></div><div class="report-card-stamp">ACADEMIC<br>REPORT</div></div>' +
     '<div class="report-identity"><div><small>STUDENT NAME</small><strong>' + esc(card.student.name) + '</strong></div><div><small>CLASS</small><strong>' + esc(card.class.name + (card.class.stream ? " " + card.class.stream : "")) + '</strong></div><div><small>ISSUED</small><strong>' + esc(card.issued_at) + '</strong></div></div>' +
@@ -151,8 +152,8 @@ function reportCardWorkspace() {
     card.subjects.map(x => '<tr><td>' + esc(x.subject) + '</td><td>' + x.attempts + '</td><td>' + x.total + '</td><td>' + x.score + '</td><td>' + (x.average_percentage == null ? 'No data' : x.average_percentage + '%') + '</td></tr>').join('') +
     '</tbody></table></div><div class="report-card-stats"><div><small>Overall quiz average</small><strong>' + (card.summary.average_percentage == null ? 'No data' : card.summary.average_percentage + '%') + '</strong></div><div><small>Quiz attempts</small><strong>' + card.summary.quiz_attempts + '</strong></div><div><small>Attendance rate</small><strong>' + (card.summary.attendance_percentage == null ? 'No data' : card.summary.attendance_percentage + '%') + '</strong></div></div>' +
     '<h3>Attendance record</h3><div class="report-attendance"><span>Present: <b>' + (attendance.present || 0) + '</b></span><span>Late: <b>' + (attendance.late || 0) + '</b></span><span>Absent: <b>' + (attendance.absent || 0) + '</b></span><span>Excused: <b>' + (attendance.excused || 0) + '</b></span><span>Total sessions: <b>' + card.summary.attendance_sessions + '</b></span></div>' +
-    '<h3>Teacher comments</h3><textarea class="report-comment" id="report-card-comment" rows="4" placeholder="Add a teacher comment before printing...">' + esc(state.reportCardComment || '') + '</textarea>' +
-    '<div class="report-signatures"><div>Class teacher signature</div><div>Parent / guardian signature</div><div>School stamp</div></div><p class="report-card-footnote">Generated from ExamPrep Kenya learning and attendance records. Teacher comments are added locally for this printout and are not saved to the school record.</p></article>';
+    '<h3>Teacher comments</h3>' + (user.role === "teacher" ? '<textarea class="report-comment" id="report-card-comment" rows="4" placeholder="Add a teacher comment...">' + esc(card.teacher_comment || state.reportCardComment || '') + '</textarea><div class="report-actions"><button class="primary" id="save-report-card">Save comment and submit for approval</button></div>' : '<p>' + esc(card.teacher_comment || 'No teacher comment provided.') + '</p>') +
+    '<div class="report-signatures"><div>Class teacher signature</div><div>Parent / guardian signature</div><div>School stamp</div></div><p class="report-card-footnote">Status: ' + esc(card.approval?.status || 'not saved') + '. Parent access is enabled only after administrator approval.</p></article>';
 }
 
 function render() {
@@ -210,6 +211,7 @@ function render() {
 }
 
 function parentWorkspace() {
+  if (state.reportCard) return reportCardWorkspace();
   const children = state.parentStudents || [];
   let html = '<div class="welcome"><div><p class="eyebrow">PARENT PORTAL</p><h2>Stay connected to your child’s learning.</h2><p>Review learning progress, quiz performance and daily school attendance.</p></div><div class="welcome-symbol">⌂</div></div>';
   if (!children.length) return html + '<div class="empty"><h3>No linked learners yet</h3><p>Ask your school administrator to securely link your parent account to your child’s student account.</p></div>';
@@ -231,6 +233,7 @@ function parentWorkspace() {
       '<div class="progress-track"><span style="width:' + Math.min(100, Math.max(0, lessonRate)) + '%"></span></div>' +
       '<h4>Recent quiz attempts</h4>' +
       (report.recent_attempts.length ? report.recent_attempts.map(item => '<div class="review-row"><div><b>' + esc(item.percentage) + '% score</b><small>' + esc(item.score) + ' / ' + esc(item.total) + ' questions · ' + esc(item.completed_at ? new Date(item.completed_at).toLocaleString() : '') + '</small></div></div>').join('') : '<p class="muted">No quiz attempts yet.</p>') +
+      '<h4>Approved report cards</h4>' + ((state.parentReportCards || []).length ? state.parentReportCards.map(item => '<div class="review-row"><div><b>' + esc(item.academic_year) + ' report card</b><small>Approved ' + esc(item.approved_at ? new Date(item.approved_at).toLocaleDateString() : '') + '</small></div><button class="secondary" data-parent-report-card="' + item.id + '">View / print</button></div>').join('') : '<p class="muted">No approved report cards have been released yet.</p>') +
       '<h4>Attendance history</h4><p class="tiny muted">' + present + ' present or late · ' + attendance.filter(item => item.status === 'absent').length + ' absent · ' + attendance.filter(item => item.status === 'excused').length + ' excused</p>' +
       (attendance.length ? attendance.map(item => '<div class="review-row"><div><b>' + esc(item.attendance_date) + ' · ' + esc(item.status) + '</b><small>' + esc(item.school_name) + ' · ' + esc(item.class_name) + (item.stream ? ' ' + esc(item.stream) : '') + (item.note ? ' · ' + esc(item.note) : '') + '</small></div></div>').join('') : '<p class="muted">No attendance records have been recorded yet.</p>') +
       '</div>';
@@ -410,11 +413,12 @@ async function bindActions() {
   document.querySelectorAll("[data-parent-student]").forEach(button => button.addEventListener("click", async () => {
     try {
       state.parentStudentId = Number(button.dataset.parentStudent);
-      const [performance, attendance] = await Promise.all([
+      const [performance, attendance, reportCards] = await Promise.all([
         request("/api/parent/students/" + state.parentStudentId + "/performance"),
-        request("/api/parent/students/" + state.parentStudentId + "/attendance")
+        request("/api/parent/students/" + state.parentStudentId + "/attendance"),
+        request("/api/parent/students/" + state.parentStudentId + "/report-cards")
       ]);
-      state.parentPerformance = performance; state.parentAttendance = attendance;
+      state.parentPerformance = performance; state.parentAttendance = attendance; state.parentReportCards = reportCards;
       tab = "parent"; render();
     } catch (error) { state.error = error.message; render(); }
   }));
@@ -431,12 +435,58 @@ async function bindActions() {
   document.querySelectorAll("[data-report-card]").forEach(button => button.addEventListener("click", async () => {
     try {
       state.reportCard = await request("/api/classes/" + button.dataset.reportClass + "/students/" + button.dataset.reportCard + "/report-card");
-      state.reportCardComment = "";
+      state.reportClassId = Number(button.dataset.reportClass);
+      state.reportCardComment = state.reportCard.teacher_comment || "";
       render();
     } catch (error) { state.error = error.message; render(); }
   }));
   const backReport = document.querySelector("#back-class-report");
   if (backReport) backReport.addEventListener("click", () => { state.reportCard = null; render(); });
+  const saveReport = document.querySelector("#save-report-card");
+  if (saveReport) saveReport.addEventListener("click", async () => {
+    try {
+      const commentText = document.querySelector("#report-card-comment").value;
+      await request("/api/classes/" + state.reportClassId + "/students/" + state.reportCard.student.id + "/report-card/draft", { method: "POST", body: JSON.stringify({ teacher_comment: commentText }) });
+      state.reportCard = await request("/api/classes/" + state.reportClassId + "/students/" + state.reportCard.student.id + "/report-card");
+      state.message = "Report card comment saved and submitted for administrator approval.";
+      render();
+    } catch (error) { state.error = error.message; render(); }
+  });
+  const queueButton = document.querySelector("#load-report-card-queue");
+  if (queueButton) queueButton.addEventListener("click", async () => {
+    try { state.adminReportCards = await request("/api/admin/classes/" + state.reportClassId + "/report-cards"); render(); }
+    catch (error) { state.error = error.message; render(); }
+  });
+  document.querySelectorAll("[data-review-report-card]").forEach(button => button.addEventListener("click", () => {
+    const record = state.adminReportCards.find(item => item.id === Number(button.dataset.reviewReportCard));
+    if (!record) return;
+    state.reportCard = { ...record.snapshot, teacher_comment: record.teacher_comment, approval: { status: record.status, approved_at: record.approved_at }, record_id: record.id };
+    render();
+  }));
+  const approveOpen = document.querySelector("#approve-open-report-card");
+  if (approveOpen) approveOpen.addEventListener("click", async () => {
+    try {
+      await request("/api/admin/report-cards/" + state.reportCard.record_id + "/approve", { method: "PATCH" });
+      state.adminReportCards = await request("/api/admin/classes/" + state.reportClassId + "/report-cards");
+      state.reportCard = null;
+      state.message = "Report card approved and released to the linked parent.";
+      render();
+    } catch (error) { state.error = error.message; render(); }
+  });
+  document.querySelectorAll("[data-approve-report-card]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      await request("/api/admin/report-cards/" + button.dataset.approveReportCard + "/approve", { method: "PATCH" });
+      state.adminReportCards = await request("/api/admin/classes/" + state.reportClassId + "/report-cards");
+      state.message = "Report card approved and released to the linked parent.";
+      render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
+  document.querySelectorAll("[data-parent-report-card]").forEach(button => button.addEventListener("click", () => {
+    const record = state.parentReportCards.find(item => item.id === Number(button.dataset.parentReportCard));
+    if (!record) return;
+    state.reportCard = { ...record.snapshot, teacher_comment: record.teacher_comment, approval: { status: record.status, approved_at: record.approved_at } };
+    tab = "parent"; render();
+  }));
   const printReport = document.querySelector("#print-report-card");
   if (printReport) printReport.addEventListener("click", () => window.print());
   const comment = document.querySelector("#report-card-comment");
