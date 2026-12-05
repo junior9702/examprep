@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -106,9 +106,9 @@ function shell(content) {
   const nav = [["dashboard","Overview"]];
   if (user.role === "student") nav.push(["learning","Learning centre"],["practice","Practice exams"]);
   if (user.role === "parent") nav.push(["parent","My children"]);
-  if (user.role === "teacher") nav.push(["teaching","Teaching workspace"],["attendance","Attendance"],["reports","Performance reports"]);
+  if (user.role === "teacher") nav.push(["teaching","Teaching workspace"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"]);
   nav.push(["assignments","Assignments"],["materials","Study materials"]);
-  if (user.role === "administrator") nav.push(["people","Users & courses"],["schools","School management"],["attendance","Attendance"],["reports","Performance reports"]);
+  if (user.role === "administrator") nav.push(["people","Users & courses"],["schools","School management"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"]);
   root.innerHTML = '<div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark small">EP</span><span>ExamPrep <b>Kenya</b></span></div><div class="side-caption">WORKSPACE</div><nav>' +
     nav.map(([id,label]) => '<button class="nav-item ' + (tab === id ? "active" : "") + '" data-tab="' + id + '">' + label + '</button>').join("") +
     '</nav><div class="sidebar-bottom"><div class="user-mini"><div class="avatar">' + esc((user.full_name || "U").slice(0,1).toUpperCase()) + '</div><div><b>' + esc(user.full_name) + '</b><small>' + esc(roleName(user.role)) + '</small></div></div><button class="nav-item" id="logout">Sign out</button></div></aside>' +
@@ -117,7 +117,7 @@ function shell(content) {
   document.querySelector("#logout").addEventListener("click", () => { token=""; user=null; localStorage.removeItem("examprep_token"); localStorage.removeItem("examprep_user"); authView(); });
 }
 
-function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", reports:"Class performance reports", parent:"Parent portal" })[tab] || "Dashboard"; }
+function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", exams:"Examination management", reports:"Class performance reports", parent:"Parent portal" })[tab] || "Dashboard"; }
 function statCard(label, value) { return '<article class="stat-card"><span>' + esc(label) + '</span><strong>' + esc(value ?? 0) + '</strong></article>'; }
 function fileCard(file) {
   return '<article class="file-card"><div class="file-icon">FILE</div><div class="file-info"><b>' + esc(file.original_name) + '</b><small>' + Math.max(1, Math.round((file.size_bytes || 0)/1024)) + ' KB</small></div><button class="secondary" data-download="' + file.id + '">Download</button></article>';
@@ -175,6 +175,36 @@ function reportCardWorkspace() {
     '<div class="report-signatures"><div>Class teacher signature</div><div>Parent / guardian signature</div><div>School stamp</div></div><p class="report-card-footnote">Status: ' + esc(card.approval?.status || 'not saved') + (card.term ? ' · ' + esc(card.term.name) : '') + '. Parent access is enabled only after administrator approval.</p></article>';
 }
 
+function examinationsWorkspace() {
+  const classes = state.attendanceClasses || [];
+  const classOptions = classes.map(item => '<option value="' + item.id + '"' + (state.examClassId === item.id ? ' selected' : '') + '>' + esc(item.school_name + ' · ' + item.name + (item.stream ? ' ' + item.stream : '') + ' · ' + item.academic_year) + '</option>').join('');
+  const exams = state.schoolExams || [];
+  const exam = exams.find(item => item.id === state.selectedExamId);
+  const papers = state.examPapers || [];
+  const teacherOptions = (state.users || []).filter(item => item.role === "teacher" && item.is_active).map(item => '<option value="' + item.id + '"' + (user.role === "teacher" && item.id === user.id ? ' selected' : '') + '>' + esc(item.full_name) + '</option>').join("");
+  const canSchedule = user.role === "administrator" || user.role === "teacher";
+  let html = '<div class="section-heading"><div><h2>School examinations</h2><p>Create class examinations, schedule subject papers, enter marks and publish moderated results.</p></div></div>';
+  if (!classes.length) return html + '<div class="empty">No classes are available. Set up a school class and teacher assignments first.</div>';
+  html += '<div class="panel"><label>Class / stream<select id="exam-class"><option value="">Choose a class</option>' + classOptions + '</select></label><button class="primary" id="load-exams">Load examinations</button></div>';
+  if (state.examClassId) {
+    html += '<form id="create-exam-form" class="panel"><h3>Create examination</h3><div class="question-option-grid"><label>Exam title<input name="title" required maxlength="180" placeholder="e.g. Term 1 Mid-Term"></label><label>Exam type<select name="exam_type"><option value="internal">Internal</option><option value="midterm">Mid-term</option><option value="endterm">End-term</option><option value="mock">Mock</option><option value="national">National</option></select></label><label>Start date<input type="date" name="start_date" required></label><label>End date<input type="date" name="end_date" required></label></div><button class="primary">Create examination</button></form>';
+    html += '<div class="panel"><h3>Examination list</h3>' + (exams.length ? exams.map(item => '<div class="review-row"><div><b>' + esc(item.title) + '</b><small>' + esc(item.exam_type) + ' · ' + esc(item.start_date) + ' to ' + esc(item.end_date) + ' · ' + esc(item.status) + '</small></div><button class="secondary" data-open-exam="' + item.id + '">Manage papers</button></div>').join('') : '<p class="muted">No examinations created for this class yet.</p>') + '</div>';
+  }
+  if (exam) {
+    html += '<div class="panel"><div class="panel-head"><div><p class="eyebrow">EXAMINATION WORKSPACE</p><h3>' + esc(exam.title) + '</h3><p class="muted">' + esc(exam.start_date) + ' to ' + esc(exam.end_date) + ' · ' + esc(exam.status) + '</p></div>' + (user.role === "administrator" ? '<button class="secondary" id="publish-exam" ' + (exam.status === "published" ? 'disabled' : '') + '>Publish results</button>' : '') + '</div>';
+    if (exam.status === "draft") html += '<form id="create-exam-paper-form"><h4>Schedule a subject paper</h4><div class="question-option-grid"><label>Subject<input name="subject" required value="' + (user.role === "teacher" ? esc((state.practiceCourses[0] || {}).subject || "") : '') + '" placeholder="Mathematics"></label><label>Paper name<input name="paper_name" value="Paper 1" required></label><label>Exam date<input name="exam_date" type="date" required></label><label>Start time<input name="start_time" type="time" required></label><label>End time<input name="end_time" type="time" required></label><label>Maximum marks<input name="max_marks" type="number" min="1" max="1000" value="100" required></label><label>Venue<input name="venue" placeholder="Room / hall"></label>' + (user.role === "administrator" ? '<label>Assigned teacher<select name="teacher_id" required><option value="">Choose teacher</option>' + teacherOptions + '</select></label>' : '<input type="hidden" name="teacher_id" value="' + user.id + '">') + '</div><button class="primary">Add paper to timetable</button></form>';
+    html += '<h4>Subject paper timetable</h4>' + (papers.length ? papers.map(paper => '<div class="review-row"><div><b>' + esc(paper.subject) + ' · ' + esc(paper.paper_name) + '</b><small>' + esc(paper.exam_date) + ' · ' + esc(paper.start_time) + '–' + esc(paper.end_time) + ' · ' + esc(paper.venue || 'Venue not set') + ' · ' + esc(paper.teacher_name || '') + ' · ' + esc(paper.status) + '</small></div><button class="secondary" data-open-exam-paper="' + paper.id + '">Mark sheet</button>' + (user.role === "administrator" && paper.status === "submitted" ? '<button class="primary" data-approve-exam-paper="' + paper.id + '">Approve marks</button>' : '') + '</div>').join('') : '<p class="muted">No papers scheduled yet.</p>') + '</div>';
+    if (state.selectedExamPaperId) {
+      const paper = papers.find(item => item.id === state.selectedExamPaperId);
+      html += '<div class="panel"><h3>Mark sheet' + (paper ? ' · ' + esc(paper.subject) + ' ' + esc(paper.paper_name) : '') + '</h3><p class="muted">Enter each learner’s score out of ' + (paper ? paper.max_marks : '') + '. All enrolled learners need a mark before submission.</p>' +
+        (state.examMarkSheet || []).map(row => '<form class="exam-mark-row" data-exam-student="' + row.student_id + '"><div><b>' + esc(row.student_name) + '</b></div><input name="score" type="number" min="0" max="' + (paper ? paper.max_marks : 100) + '" step="0.5" required placeholder="Score" value="' + (row.score == null ? '' : row.score) + '" ' + (paper && paper.status !== "draft" ? 'disabled' : '') + '><input name="teacher_comment" maxlength="1000" placeholder="Comment" value="' + esc(row.teacher_comment || '') + '" ' + (paper && paper.status !== "draft" ? 'disabled' : '') + '><button class="secondary" ' + (paper && paper.status !== "draft" ? 'disabled' : '') + '>Save mark</button></form>').join('') +
+        (paper && paper.status === "draft" ? '<button class="primary" id="submit-exam-marks">Submit completed mark sheet</button>' : '<p class="pill">' + esc(paper ? paper.status : '') + '</p>') + '</div>';
+    }
+    if (state.examResults) html += '<div class="panel"><h3>Examination results ' + (state.examResults.published ? '· Published' : '· Moderated') + '</h3><div class="table-wrap"><table><thead><tr><th>Rank</th><th>Learner</th><th>Total</th><th>Out of</th><th>Percentage</th></tr></thead><tbody>' + state.examResults.results.map(row => '<tr><td>' + (row.rank ?? '—') + '</td><td>' + esc(row.student_name) + '</td><td>' + row.total_score + '</td><td>' + row.total_max_marks + '</td><td>' + (row.percentage == null ? '—' : row.percentage + '%') + '</td></tr>').join('') + '</tbody></table></div></div>';
+  }
+  return html;
+}
+
 function render() {
   if (!token || !user) return authView();
   let html = "";
@@ -195,7 +225,7 @@ function render() {
     html = practiceCentre();
   } else if (tab === "attendance" && ["teacher","administrator"].includes(user.role)) {
     html = attendanceWorkspace();
-  } else if (tab === "reports" && ["teacher","administrator"].includes(user.role)) {
+  } else if (tab === "exams" && ["teacher","administrator"].includes(user.role)) {\n    html = examinationsWorkspace();\n  } else if (tab === "reports" && ["teacher","administrator"].includes(user.role)) {
     html = classReportsWorkspace();
   } else if (tab === "parent" && user.role === "parent") {
     html = parentWorkspace();
@@ -460,6 +490,76 @@ async function bindActions() {
       tab = "parent"; render();
     } catch (error) { state.error = error.message; render(); }
   }));
+  const loadExams = document.querySelector("#load-exams");
+  if (loadExams) loadExams.addEventListener("click", async () => {
+    const classId = Number(document.querySelector("#exam-class").value);
+    if (!classId) { state.error = "Choose a class."; render(); return; }
+    try { state.examClassId = classId; state.schoolExams = await request("/api/classes/" + classId + "/exams"); state.selectedExamId = 0; state.examPapers = []; state.examResults = null; render(); }
+    catch (error) { state.error = error.message; render(); }
+  });
+  const createExamForm = document.querySelector("#create-exam-form");
+  if (createExamForm) createExamForm.addEventListener("submit", async event => {
+    event.preventDefault(); const data = new FormData(createExamForm);
+    try {
+      await request("/api/admin/classes/" + state.examClassId + "/exams", {method:"POST",body:JSON.stringify({title:data.get("title"),exam_type:data.get("exam_type"),start_date:data.get("start_date"),end_date:data.get("end_date")})});
+      state.schoolExams = await request("/api/classes/" + state.examClassId + "/exams"); state.message = "Examination created."; render();
+    } catch(error) { state.error = error.message; render(); }
+  });
+  document.querySelectorAll("[data-open-exam]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      state.selectedExamId = Number(button.dataset.openExam);
+      const [papers, results] = await Promise.all([
+        request("/api/exams/" + state.selectedExamId + "/papers"),
+        request("/api/classes/" + state.examClassId + "/exams/" + state.selectedExamId + "/results")
+      ]);
+      state.examPapers = papers; state.examResults = results; state.selectedExamPaperId = 0; state.examMarkSheet = []; render();
+    } catch(error) { state.error = error.message; render(); }
+  }));
+  const createPaperForm = document.querySelector("#create-exam-paper-form");
+  if (createPaperForm) createPaperForm.addEventListener("submit", async event => {
+    event.preventDefault(); const data = new FormData(createPaperForm);
+    try {
+      await request("/api/exams/" + state.selectedExamId + "/papers", {method:"POST",body:JSON.stringify({
+        subject:data.get("subject"),paper_name:data.get("paper_name"),exam_date:data.get("exam_date"),
+        start_time:data.get("start_time"),end_time:data.get("end_time"),venue:data.get("venue") || "",
+        max_marks:Number(data.get("max_marks")),teacher_id:Number(data.get("teacher_id"))
+      })});
+      state.examPapers = await request("/api/exams/" + state.selectedExamId + "/papers"); state.message = "Subject paper scheduled."; render();
+    } catch(error) { state.error = error.message; render(); }
+  });
+  document.querySelectorAll("[data-open-exam-paper]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      state.selectedExamPaperId = Number(button.dataset.openExamPaper);
+      state.examMarkSheet = await request("/api/exam-papers/" + state.selectedExamPaperId + "/marks"); render();
+    } catch(error) { state.error = error.message; render(); }
+  }));
+  document.querySelectorAll(".exam-mark-row").forEach(form => form.addEventListener("submit", async event => {
+    event.preventDefault(); const data = new FormData(form);
+    try {
+      await request("/api/exam-papers/" + state.selectedExamPaperId + "/marks/" + form.dataset.examStudent,{method:"POST",body:JSON.stringify({score:Number(data.get("score")),teacher_comment:data.get("teacher_comment") || ""})});
+      state.examMarkSheet = await request("/api/exam-papers/" + state.selectedExamPaperId + "/marks"); state.message = "Learner mark saved."; render();
+    } catch(error) { state.error = error.message; render(); }
+  }));
+  const submitExamMarks = document.querySelector("#submit-exam-marks");
+  if (submitExamMarks) submitExamMarks.addEventListener("click", async () => {
+    try {
+      await request("/api/exam-papers/" + state.selectedExamPaperId + "/submit",{method:"POST"});
+      state.examPapers = await request("/api/exams/" + state.selectedExamId + "/papers"); state.examMarkSheet = await request("/api/exam-papers/" + state.selectedExamPaperId + "/marks"); state.message = "Mark sheet submitted for administrator moderation."; render();
+    } catch(error) { state.error = error.message; render(); }
+  });
+  document.querySelectorAll("[data-approve-exam-paper]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      await request("/api/admin/exam-papers/" + button.dataset.approveExamPaper + "/approve",{method:"PATCH"});
+      state.examPapers = await request("/api/exams/" + state.selectedExamId + "/papers"); state.examResults = await request("/api/classes/" + state.examClassId + "/exams/" + state.selectedExamId + "/results"); state.message = "Exam marks approved."; render();
+    } catch(error) { state.error = error.message; render(); }
+  }));
+  const publishExam = document.querySelector("#publish-exam");
+  if (publishExam) publishExam.addEventListener("click", async () => {
+    try {
+      await request("/api/admin/exams/" + state.selectedExamId + "/publish",{method:"PATCH"});
+      state.schoolExams = await request("/api/classes/" + state.examClassId + "/exams"); state.examResults = await request("/api/classes/" + state.examClassId + "/exams/" + state.selectedExamId + "/results"); state.message = "Examination results published."; render();
+    } catch(error) { state.error = error.message; render(); }
+  });
   const loadReport = document.querySelector("#load-class-report");
   if (loadReport) loadReport.addEventListener("click", async () => {
     const classId = Number(document.querySelector("#report-class").value);
