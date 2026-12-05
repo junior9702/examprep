@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -158,6 +158,8 @@ function render() {
     html = practiceCentre();
   } else if (tab === "attendance" && ["teacher","administrator"].includes(user.role)) {
     html = attendanceWorkspace();
+  } else if (tab === "reports" && ["teacher","administrator"].includes(user.role)) {
+    html = classReportsWorkspace();
   } else if (tab === "parent" && user.role === "parent") {
     html = parentWorkspace();
   } else if (tab === "assignments") {
@@ -199,11 +201,21 @@ function parentWorkspace() {
   if (state.parentStudentId && state.parentPerformance) {
     const child = children.find(item => item.id === Number(state.parentStudentId));
     const report = state.parentPerformance;
-    html += '<div class="panel parent-report"><div class="panel-head"><div><p class="eyebrow">LEARNER REPORT</p><h3>' + esc(child?.full_name || 'Student') + '</h3></div></div><div class="stats-grid">' +
-      statCard('Lessons completed', report.completed_lessons) + statCard('Quiz attempts', report.quiz_attempts) + statCard('Average score', report.average_percentage + '%') + '</div><h4>Recent quiz attempts</h4>' +
+    const attendance = state.parentAttendance || [];
+    const present = attendance.filter(item => item.status === 'present' || item.status === 'late').length;
+    const attendanceRate = attendance.length ? Math.round(present * 1000 / attendance.length) / 10 : null;
+    const lessonRate = report.lesson_completion_percentage ?? 0;
+    html += '<div class="panel parent-report"><div class="panel-head"><div><p class="eyebrow">LEARNER REPORT</p><h3>' + esc(child?.full_name || 'Student') + '</h3><p class="muted">A snapshot of learning progress and school attendance.</p></div></div><div class="stats-grid">' +
+      statCard('Lessons completed', report.completed_lessons + ' / ' + (report.available_lessons ?? '—')) +
+      statCard('Lesson progress', lessonRate + '%') +
+      statCard('Quiz attempts', report.quiz_attempts) +
+      statCard('Average score', report.average_percentage + '%') +
+      statCard('Attendance (latest ' + attendance.length + ' records)', attendanceRate == null ? 'No data' : attendanceRate + '%') + '</div>' +
+      '<div class="progress-track"><span style="width:' + Math.min(100, Math.max(0, lessonRate)) + '%"></span></div>' +
+      '<h4>Recent quiz attempts</h4>' +
       (report.recent_attempts.length ? report.recent_attempts.map(item => '<div class="review-row"><div><b>' + esc(item.percentage) + '% score</b><small>' + esc(item.score) + ' / ' + esc(item.total) + ' questions · ' + esc(item.completed_at ? new Date(item.completed_at).toLocaleString() : '') + '</small></div></div>').join('') : '<p class="muted">No quiz attempts yet.</p>') +
-      '<h4>Attendance history</h4>' +
-      (state.parentAttendance.length ? state.parentAttendance.map(item => '<div class="review-row"><div><b>' + esc(item.attendance_date) + ' · ' + esc(item.status) + '</b><small>' + esc(item.school_name) + ' · ' + esc(item.class_name) + (item.stream ? ' ' + esc(item.stream) : '') + (item.note ? ' · ' + esc(item.note) : '') + '</small></div></div>').join('') : '<p class="muted">No attendance records have been recorded yet.</p>') +
+      '<h4>Attendance history</h4><p class="tiny muted">' + present + ' present or late · ' + attendance.filter(item => item.status === 'absent').length + ' absent · ' + attendance.filter(item => item.status === 'excused').length + ' excused</p>' +
+      (attendance.length ? attendance.map(item => '<div class="review-row"><div><b>' + esc(item.attendance_date) + ' · ' + esc(item.status) + '</b><small>' + esc(item.school_name) + ' · ' + esc(item.class_name) + (item.stream ? ' ' + esc(item.stream) : '') + (item.note ? ' · ' + esc(item.note) : '') + '</small></div></div>').join('') : '<p class="muted">No attendance records have been recorded yet.</p>') +
       '</div>';
   }
   return html;
