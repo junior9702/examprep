@@ -1,4 +1,3 @@
-﻿import jwt
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -6,10 +5,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
-from .config import settings
 from .database import get_db
 from . import models
-from .security import ALGORITHM
+from .security import decode_access_token
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
@@ -23,11 +21,7 @@ def current_user(
         raise HTTPException(401, "Authentication required")
 
     try:
-        payload = jwt.decode(
-            credentials.credentials,
-            settings.jwt_secret,
-            algorithms=[ALGORITHM]
-        )
+        payload = decode_access_token(credentials.credentials)
         user_id = int(payload["sub"])
     except Exception:
         raise HTTPException(401, "Invalid or expired access token")

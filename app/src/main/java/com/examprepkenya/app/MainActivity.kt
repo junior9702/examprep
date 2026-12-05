@@ -357,6 +357,7 @@ fun DashboardScreen(
                     plans = ExamApi.adminSubscriptionPlans(token)
                     adminUsers = ExamApi.adminUsers(token)
                     adminCourses = ExamApi.adminCourses(token)
+                    assignments = ExamApi.teacherAssignments(token)
                 }
                 "teacher" -> {
                     stats = ExamApi.teacherDashboard(token)
@@ -509,6 +510,37 @@ fun DashboardScreen(
                                     } catch (e: Exception) { message = e.message ?: "Publish the course first, then publish the question." }
                                 }
                             }) { Text("Publish new question") }
+                        }
+                    }
+                }
+                item { Text("Assignment management", fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                item {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Create an assignment", fontWeight = FontWeight.Bold)
+                            OutlinedTextField(assignmentTitle, { assignmentTitle = it }, label = { Text("Assignment title") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(assignmentInstructions, { assignmentInstructions = it }, label = { Text("Instructions") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                            Button(onClick = {
+                                if (assignmentTitle.isBlank()) message = "Enter an assignment title."
+                                else scope.launch {
+                                    try {
+                                        ExamApi.createAssignment(token, assignmentTitle, assignmentInstructions)
+                                        assignmentTitle = ""; assignmentInstructions = ""
+                                        assignments = ExamApi.teacherAssignments(token)
+                                        message = "Assignment created."
+                                    } catch (e: Exception) { message = e.message ?: "Could not create assignment" }
+                                }
+                            }) { Text("Create assignment") }
+                        }
+                    }
+                }
+                items(assignments.length()) { index ->
+                    val assignment = assignments.optJSONObject(index) ?: JSONObject()
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(assignment.optString("title"), fontWeight = FontWeight.Bold)
+                            Text("Submissions: ${assignment.optInt("submissions")}", color = Color.Gray)
+                            FileLibrarySection(token, "assignment_attachment", assignmentId = assignment.optInt("id"))
                         }
                     }
                 }

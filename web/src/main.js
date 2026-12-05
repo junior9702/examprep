@@ -1,0 +1,214 @@
+import "./style.css";
+
+const API = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").replace(/\/$/, "");
+const root = document.querySelector("#app");
+let token = localStorage.getItem("examprep_token") || "";
+let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
+let tab = "dashboard";
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, message: "", error: "" };
+
+const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
+
+async function request(path, options = {}) {
+  const headers = { Accept: "application/json", ...(options.headers || {}) };
+  if (token) headers.Authorization = "Bearer " + token;
+  if (options.body && !(options.body instanceof FormData)) headers["Content-Type"] = "application/json";
+  const response = await fetch(API + path, { ...options, headers });
+  const text = await response.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch { data = { detail: text || "Unexpected server response" }; }
+  if (!response.ok) {
+    const detail = Array.isArray(data.detail) ? data.detail.map((x) => x.msg).join(", ") : data.detail;
+    throw new Error(detail || ("Request failed (" + response.status + ")"));
+  }
+  return data;
+}
+
+function notice() {
+  if (state.error) return '<div class="notice error">' + esc(state.error) + '</div>';
+  if (state.message) return '<div class="notice success">' + esc(state.message) + '</div>';
+  return "";
+}
+
+function authView() {
+  root.innerHTML = '<main class="auth-shell"><section class="auth-card"><div class="brand-mark">EP</div><p class="eyebrow">EXAMPREP KENYA</p><h1 id="auth-title">Welcome back</h1><p class="muted">Learn. Practise. Pass.</p>' +
+    '<form id="auth-form"><div id="register-fields" class="hidden"><label>Full name<input name="full_name" minlength="2" autocomplete="name"></label><label>Phone number (optional)<input name="phone" autocomplete="tel"></label></div>' +
+    '<label>Email address<input name="email" type="email" required autocomplete="email"></label><label>Password<input name="password" type="password" minlength="8" required autocomplete="current-password"></label>' +
+    '<button class="primary full" id="auth-submit">Sign in</button></form><p id="auth-error" class="form-error"></p><button class="link-button" id="toggle-auth">Create a student account</button><p class="tiny muted">Teacher and administrator accounts are assigned by an administrator.</p></section></main>';
+  let register = false;
+  document.querySelector("#toggle-auth").addEventListener("click", () => {
+    register = !register;
+    document.querySelector("#auth-title").textContent = register ? "Create your account" : "Welcome back";
+    document.querySelector("#register-fields").classList.toggle("hidden", !register);
+    document.querySelector("#auth-submit").textContent = register ? "Create account" : "Sign in";
+    document.querySelector("#toggle-auth").textContent = register ? "Already registered? Sign in" : "Create a student account";
+  });
+  document.querySelector("#auth-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const payload = { email: form.get("email"), password: form.get("password") };
+    if (register) Object.assign(payload, { full_name: form.get("full_name"), phone: form.get("phone"), role: "student" });
+    const button = document.querySelector("#auth-submit");
+    button.disabled = true; button.textContent = "Please wait...";
+    try {
+      const result = await request(register ? "/api/auth/register" : "/api/auth/login", { method: "POST", body: JSON.stringify(payload) });
+      token = result.access_token; user = result.user;
+      localStorage.setItem("examprep_token", token); localStorage.setItem("examprep_user", JSON.stringify(user));
+      await refresh();
+    } catch (error) {
+      document.querySelector("#auth-error").textContent = error.message;
+    } finally { button.disabled = false; button.textContent = register ? "Create account" : "Sign in"; }
+  });
+}
+
+async function refresh() {
+  if (!token || !user) return authView();
+  state.error = ""; state.message = "";
+  try {
+    const role = user.role;
+    if (role === "student") {
+      const [stats, assignments, materials] = await Promise.all([
+        request("/api/student/dashboard"), request("/api/student/assignments"), request("/api/files?purpose=study_material")
+      ]);
+      Object.assign(state, { stats, assignments, materials });
+    } else if (role === "teacher") {
+      const [stats, assignments, materials] = await Promise.all([
+        request("/api/teacher/dashboard"), request("/api/teacher/assignments"), request("/api/files?purpose=study_material")
+      ]);
+      Object.assign(state, { stats, assignments, materials });
+    } else if (role === "administrator") {
+      const [stats, users, courses, assignments, materials] = await Promise.all([
+        request("/api/admin/overview"), request("/api/admin/users"), request("/api/admin/courses"),
+        request("/api/teacher/assignments"), request("/api/files?purpose=study_material")
+      ]);
+      Object.assign(state, { stats, users: users.users || [], courses, assignments, materials });
+    } else {
+      state.error = "This dashboard is not available for the current account role.";
+    }
+  } catch (error) { state.error = error.message; }
+  render();
+}
+
+function shell(content) {
+  const nav = [["dashboard","Overview"],["assignments","Assignments"],["materials","Study materials"]];
+  if (user.role === "administrator") nav.push(["people","Users & courses"]);
+  root.innerHTML = '<div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark small">EP</span><span>ExamPrep <b>Kenya</b></span></div><div class="side-caption">WORKSPACE</div><nav>' +
+    nav.map(([id,label]) => '<button class="nav-item ' + (tab === id ? "active" : "") + '" data-tab="' + id + '">' + label + '</button>').join("") +
+    '</nav><div class="sidebar-bottom"><div class="user-mini"><div class="avatar">' + esc((user.full_name || "U").slice(0,1).toUpperCase()) + '</div><div><b>' + esc(user.full_name) + '</b><small>' + esc(roleName(user.role)) + '</small></div></div><button class="nav-item" id="logout">Sign out</button></div></aside>' +
+    '<main class="main-area"><header class="topbar"><div><p class="eyebrow">EXAMPREP KENYA</p><h1>' + esc(tabTitle()) + '</h1></div><div class="top-user">' + esc(roleName(user.role)) + ' account</div></header><section class="content">' + notice() + content + '</section></main></div>';
+  document.querySelectorAll("[data-tab]").forEach((button) => button.addEventListener("click", () => { tab = button.dataset.tab; render(); }));
+  document.querySelector("#logout").addEventListener("click", () => { token=""; user=null; localStorage.removeItem("examprep_token"); localStorage.removeItem("examprep_user"); authView(); });
+}
+
+function tabTitle() { return ({ dashboard:"Your dashboard", assignments:"Assignments", materials:"Study materials", people:"Platform management" })[tab] || "Dashboard"; }
+function statCard(label, value) { return '<article class="stat-card"><span>' + esc(label) + '</span><strong>' + esc(value ?? 0) + '</strong></article>'; }
+function fileCard(file) {
+  return '<article class="file-card"><div class="file-icon">FILE</div><div class="file-info"><b>' + esc(file.original_name) + '</b><small>' + Math.max(1, Math.round((file.size_bytes || 0)/1024)) + ' KB</small></div><button class="secondary" data-download="' + file.id + '">Download</button></article>';
+}
+function assignmentCard(item) {
+  const submitted = !!item.submitted;
+  return '<article class="panel assignment"><div class="panel-head"><div><span class="pill">' + (submitted ? "Submitted" : "Awaiting submission") + '</span><h3>' + esc(item.title) + '</h3></div><span class="muted small-text">' + (item.due_at ? "Due " + esc(new Date(item.due_at).toLocaleDateString()) : "No due date") + '</span></div><p>' + esc(item.instructions || "No additional instructions.") + '</p>' +
+    (item.teacher ? '<small class="muted">Teacher: ' + esc(item.teacher) + '</small>' : "") +
+    (submitted ? '<div class="result-line">Score: ' + esc(item.score ?? "Pending") + ' · ' + esc(item.feedback || "No feedback yet") + '</div>' :
+    '<form class="submit-form" data-assignment="' + item.id + '"><label>Your response<textarea name="response" rows="3" placeholder="Write your answer here..."></textarea></label><label class="file-input">Attach your work (PDF or image)<input name="attachment" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp"></label><button class="primary">Submit assignment</button></form>') + '</article>';
+}
+function render() {
+  if (!token || !user) return authView();
+  let html = "";
+  if (tab === "dashboard") {
+    if (user.role === "student") html = '<div class="welcome"><div><p class="eyebrow">STUDENT SPACE</p><h2>Keep moving forward, ' + esc(user.full_name.split(" ")[0]) + '.</h2><p>Pick up where you left off and stay on top of your assignments.</p></div><div class="welcome-symbol">✦</div></div><div class="stats-grid">' +
+      statCard("Lessons completed", state.stats.completed_lessons) + statCard("Quiz attempts", state.stats.quiz_attempts) + statCard("Average score", (state.stats.average_percentage || 0) + "%") + '</div><div class="section-heading"><h2>Recent assignments</h2><button class="link-button" data-tab="assignments">View all</button></div>' + (state.assignments.slice(0,3).map(assignmentCard).join("") || '<div class="empty">No assignments have been published yet.</div>');
+    else html = '<div class="welcome"><div><p class="eyebrow">' + esc(roleName(user.role)) + " SPACE</p><h2>Welcome, " + esc(user.full_name) + '.</h2><p>Manage learning resources and keep assignments moving.</p></div><div class="welcome-symbol">✦</div></div><div class="stats-grid">' +
+      statCard(user.role === "administrator" ? "Users" : "Assignments", user.role === "administrator" ? state.stats.users : state.stats.assignments) +
+      statCard(user.role === "administrator" ? "Courses" : "Submissions", user.role === "administrator" ? state.stats.courses : state.stats.submissions) +
+      statCard(user.role === "administrator" ? "Lessons" : "Awaiting grading", user.role === "administrator" ? state.stats.lessons : state.stats.pending_grading) +
+      '</div><div class="section-heading"><h2>Assignment workspace</h2></div>' + assignmentManager();
+  } else if (tab === "assignments") {
+    html = user.role === "student" ? '<div class="section-heading"><h2>Your assignments</h2><p>Submit your written response and attach supporting files.</p></div>' + (state.assignments.map(assignmentCard).join("") || '<div class="empty">No assignments are available yet.</div>') : '<div class="section-heading"><h2>Assignment workspace</h2><p>Create assignments and review student work.</p></div>' + assignmentManager();
+  } else if (tab === "materials") {
+    html = '<div class="section-heading"><h2>Learning materials</h2><p>Private files are shared through secure, time-limited download links.</p></div>' +
+      (user.role !== "student" ? '<form id="material-form" class="panel upload-panel"><h3>Upload study material</h3><label>Choose a PDF or image<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required></label><button class="primary">Upload material</button></form>' : "") +
+      (state.materials.map(fileCard).join("") || '<div class="empty">No study materials are available yet.</div>');
+  } else if (tab === "people") {
+    html = '<div class="section-heading"><h2>Users & courses</h2><p>Assign staff roles and manage learning courses.</p></div><div class="panel"><h3>User accounts</h3>' +
+      state.users.map((account) => '<div class="user-row"><div><b>' + esc(account.full_name) + '</b><small>' + esc(account.email) + ' · ' + esc(account.role) + '</small></div><select data-role-user="' + account.id + '"><option value="student" ' + (account.role==="student"?"selected":"") + '>Student</option><option value="teacher" ' + (account.role==="teacher"?"selected":"") + '>Teacher</option><option value="parent" ' + (account.role==="parent"?"selected":"") + '>Parent</option><option value="administrator" ' + (account.role==="administrator"?"selected":"") + '>Administrator</option></select></div>').join("") +
+      '</div><form id="course-form" class="panel create-panel"><h3>Create a course</h3><label>Category<input name="category" required placeholder="e.g. KCSE"></label><label>Subject<input name="subject" required placeholder="e.g. Mathematics"></label><label>Course title<input name="title" required></label><label>Description<textarea name="description" rows="2"></textarea></label><label>Level<input name="level" value="General"></label><button class="primary">Create course</button></form><div class="panel"><h3>Courses</h3>' + state.courses.map((c) => '<div class="user-row"><div><b>' + esc(c.title) + '</b><small>' + esc(c.category) + ' · ' + esc(c.subject) + '</small></div>' + (c.is_published ? '<span class="pill">Published</span>' : '<button class="secondary" data-publish-course="' + c.id + '">Publish</button>') + '</div>').join("") + '</div>';
+  }
+  shell(html);
+  bindActions();
+}
+
+function assignmentManager() {
+  let html = '<form id="assignment-form" class="panel create-panel"><h3>Create an assignment</h3><label>Title<input name="title" required maxlength="200" placeholder="e.g. Algebra practice"></label><label>Instructions<textarea name="instructions" rows="3" placeholder="Explain what students should complete"></textarea></label><button class="primary">Publish assignment</button></form>';
+  html += state.assignments.map((item) => '<article class="panel"><div class="panel-head"><div><h3>' + esc(item.title) + '</h3><small class="muted">' + esc(item.submissions ?? 0) + ' submissions</small></div><button class="secondary" data-review="' + item.id + '">Review work</button></div>' + (state.selectedAssignment === item.id ? '<div class="submissions"><h4>Submitted files</h4>' + (state.assignmentFiles.map((file) => '<div class="file-card"><div class="file-info"><b>' + esc(file.original_name) + '</b><small>Uploaded by account #' + esc(file.uploader_id) + '</small></div><button class="secondary" data-download="' + file.id + '">Download</button></div>').join("") || '<p class="muted">No files attached.</p>') + (state.submissions.map((s) => '<div class="submission"><b>' + esc(s.student_name) + '</b><p>' + esc(s.response) + '</p><small class="muted">' + esc(s.submitted_at || "") + '</small><form class="grade-form" data-submission="' + s.id + '"><input name="score" type="number" min="0" max="100" value="' + esc(s.score ?? "") + '" placeholder="Score / 100" required><input name="feedback" value="' + esc(s.feedback || "") + '" placeholder="Feedback"><button class="secondary">Save grade</button></form></div>').join("") || '<p class="muted">No submissions yet.</p>') + '</div>' : '') + '</article>').join("");
+  return html;
+}
+
+async function uploadFile(file, purpose, assignmentId) {
+  const extension = file.name.split(".").pop().toLowerCase();
+  const types = { pdf:"application/pdf", jpg:"image/jpeg", jpeg:"image/jpeg", png:"image/png", webp:"image/webp" };
+  const contentType = types[extension];
+  if (!contentType) throw new Error("Choose a PDF, JPG, PNG or WEBP file.");
+  if (!file.size || file.size > 20 * 1024 * 1024) throw new Error("File must be smaller than 20 MB.");
+  const init = await request("/api/files/create-upload", { method:"POST", body:JSON.stringify({ filename:file.name, content_type:contentType, size_bytes:file.size, purpose, assignment_id:assignmentId ?? null, course_id:null }) });
+  const uploaded = await fetch(init.upload_url, { method:"PUT", headers:{ "Content-Type":contentType }, body:file });
+  if (!uploaded.ok) throw new Error("Supabase upload failed (" + uploaded.status + ").");
+  return request("/api/files/" + init.file_id + "/complete", { method:"POST" });
+}
+
+async function bindActions() {
+  document.querySelectorAll("[data-download]").forEach((button) => button.addEventListener("click", async () => {
+    try { const result = await request("/api/files/" + button.dataset.download + "/signed-url"); window.open(result.url, "_blank", "noopener"); }
+    catch (error) { state.error = error.message; render(); }
+  }));
+  const courseForm = document.querySelector("#course-form");
+  if (courseForm) courseForm.addEventListener("submit", async (event) => {
+    event.preventDefault(); const data = new FormData(courseForm);
+    try {
+      await request("/api/admin/courses", { method:"POST", body:JSON.stringify({ category:data.get("category"), subject:data.get("subject"), title:data.get("title"), description:data.get("description") || "", level:data.get("level") || "General" }) });
+      state.message="Course created."; await refresh(); tab="people"; render();
+    } catch(error) { state.error=error.message; render(); }
+  });
+  document.querySelectorAll("[data-publish-course]").forEach((button) => button.addEventListener("click", async () => {
+    try { await request("/api/admin/courses/" + button.dataset.publishCourse + "/publish", { method:"PATCH" }); state.message="Course published."; await refresh(); tab="people"; render(); }
+    catch(error) { state.error=error.message; render(); }
+  }));
+  const assignmentForm = document.querySelector("#assignment-form");
+  if (assignmentForm) assignmentForm.addEventListener("submit", async (event) => {
+    event.preventDefault(); const form = new FormData(assignmentForm);
+    try { await request("/api/teacher/assignments", { method:"POST", body:JSON.stringify({ title:form.get("title"), instructions:form.get("instructions") || "" }) }); state.message="Assignment created."; await refresh(); }
+    catch(error) { state.error=error.message; render(); }
+  });
+  document.querySelectorAll(".submit-form").forEach((form) => form.addEventListener("submit", async (event) => {
+    event.preventDefault(); const data = new FormData(form); const id = form.dataset.assignment;
+    const button = form.querySelector("button"); button.disabled=true; button.textContent="Submitting...";
+    try {
+      const file = data.get("attachment");
+      if (file && file.size) await uploadFile(file, "assignment_attachment", Number(id));
+      await request("/api/assignments/" + id + "/submit", { method:"POST", body:JSON.stringify({ response:data.get("response") || (file && file.size ? "See attached file." : "") }) });
+      state.message="Assignment submitted successfully."; await refresh();
+    } catch(error) { state.error=error.message; render(); }
+  }));
+  const materialForm = document.querySelector("#material-form");
+  if (materialForm) materialForm.addEventListener("submit", async (event) => {
+    event.preventDefault(); const file = new FormData(materialForm).get("file");
+    try { await uploadFile(file, "study_material"); state.message="Study material uploaded."; await refresh(); tab="materials"; render(); }
+    catch(error) { state.error=error.message; render(); }
+  });
+  document.querySelectorAll("[data-review]").forEach((button) => button.addEventListener("click", async () => {
+    try { state.selectedAssignment=Number(button.dataset.review); const results=await Promise.all([request("/api/teacher/assignments/" + state.selectedAssignment + "/submissions"), request("/api/files?purpose=assignment_attachment&assignment_id=" + state.selectedAssignment)]); state.submissions=results[0]; state.assignmentFiles=results[1]; render(); }
+    catch(error) { state.error=error.message; render(); }
+  }));
+  document.querySelectorAll(".grade-form").forEach((form) => form.addEventListener("submit", async (event) => {
+    event.preventDefault(); const data=new FormData(form);
+    try { await request("/api/teacher/submissions/" + form.dataset.submission + "/grade", { method:"PATCH", body:JSON.stringify({ score:Number(data.get("score")), feedback:data.get("feedback") || "" }) }); state.message="Grade saved."; await refresh(); if(state.selectedAssignment){state.submissions=await request("/api/teacher/assignments/"+state.selectedAssignment+"/submissions");render();} }
+    catch(error) { state.error=error.message; render(); }
+  }));
+  document.querySelectorAll("[data-role-user]").forEach((select) => select.addEventListener("change", async () => {
+    try { await request("/api/admin/users/" + select.dataset.roleUser + "/role?role=" + encodeURIComponent(select.value), { method:"POST" }); state.message="User role updated."; await refresh(); tab="people"; render(); }
+    catch(error) { state.error=error.message; render(); }
+  }));
+}
+
+if (token && user) refresh(); else authView();
