@@ -1165,12 +1165,25 @@ def published_exam_result_for_student(exam_id: int, student_id: int, db: Session
     school_class = db.get(models.SchoolClass, exam.class_id)
     school = db.get(models.School, school_class.school_id) if school_class else None
     percentage = round(total_score * 100 / total_max, 1) if total_max else None
+    def grade_for(value):
+        if value is None or not school_class:
+            return {"grade": None, "grade_point": None}
+        band = db.scalar(select(models.SchoolGradingBand).where(
+            models.SchoolGradingBand.school_id == school_class.school_id,
+            models.SchoolGradingBand.min_score <= round(value),
+            models.SchoolGradingBand.max_score >= round(value)
+        ))
+        return {"grade": band.label, "grade_point": band.grade_point} if band else {"grade": None, "grade_point": None}
+    overall_grade = grade_for(percentage)
+    for subject in totals.values():
+        subject_percentage = round(subject["score"] * 100 / subject["max_marks"], 1) if subject["max_marks"] else None
+        subject.update({"percentage": subject_percentage, **grade_for(subject_percentage)})
     return {"exam": exam_data(exam), "student": {"id": student.id, "full_name": student.full_name},
             "school": school.name if school else "", "class_name": school_class.name if school_class else "",
             "stream": school_class.stream if school_class else "", "subjects": list(totals.values()),
             "total_score": total_score, "total_max_marks": total_max, "percentage": percentage,
             "class_position": position if percentage is not None else None, "class_size": len(classmates),
-            "grade": None, "published": True}
+            **overall_grade, "published": True}
 
 @router.get("/api/student/exams")
 def student_published_exams(db: Session = Depends(get_db), student: models.User = Depends(require_roles("student"))):
