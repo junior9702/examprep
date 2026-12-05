@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -123,6 +123,7 @@ function assignmentCard(item) {
 function classReportsWorkspace() {
   const options = state.attendanceClasses.map(item => '<option value="' + item.id + '"' + (state.reportClassId === item.id ? ' selected' : '') + '>' + esc(item.school_name + ' · ' + item.name + (item.stream ? ' ' + item.stream : '')) + '</option>').join('');
   const report = state.classReport;
+  if (state.reportCard) return reportCardWorkspace();
   return '<div class="section-heading"><div><h2>Class performance</h2><p>Review quiz averages, subject strengths, attendance and learner progress.</p></div></div>' +
     '<div class="panel"><div class="form-grid"><label>Select class<select id="report-class"><option value="">Choose a class</option>' + options + '</select></label><div class="form-actions"><button class="primary" id="load-class-report">Generate report</button></div></div></div>' +
     (!report ? '<div class="empty">Choose a class to generate its performance report.</div>' :
@@ -133,9 +134,25 @@ function classReportsWorkspace() {
       statCard("Attendance", report.summary.attendance_percentage == null ? "No data" : report.summary.attendance_percentage + "%") +
       '</div><div class="panel"><h3>Subject performance</h3>' +
       (report.subject_performance.length ? '<div class="table-wrap"><table><thead><tr><th>Subject</th><th>Attempts</th><th>Average</th></tr></thead><tbody>' + report.subject_performance.map(x => '<tr><td>' + esc(x.subject) + '</td><td>' + x.attempts + '</td><td>' + x.average_percentage + '%</td></tr>').join('') + '</tbody></table></div>' : '<p class="muted">No quiz attempts recorded yet.</p>') +
-      '</div><div class="panel"><h3>Learner ranking and attendance</h3><div class="table-wrap"><table><thead><tr><th>Rank</th><th>Learner</th><th>Quiz attempts</th><th>Average</th><th>Attendance</th></tr></thead><tbody>' +
-      report.learners.map(x => '<tr><td>' + (x.rank ?? '—') + '</td><td>' + esc(x.student_name) + '</td><td>' + x.quiz_attempts + '</td><td>' + (x.average_percentage == null ? '—' : x.average_percentage + '%') + '</td><td>' + (x.attendance_percentage == null ? '—' : x.attendance_percentage + '%') + '</td></tr>').join('') +
+      '</div><div class="panel"><h3>Learner ranking and attendance</h3><div class="table-wrap"><table><thead><tr><th>Rank</th><th>Learner</th><th>Quiz attempts</th><th>Average</th><th>Attendance</th><th>Report card</th></tr></thead><tbody>' +
+      report.learners.map(x => '<tr><td>' + (x.rank ?? '—') + '</td><td>' + esc(x.student_name) + '</td><td>' + x.quiz_attempts + '</td><td>' + (x.average_percentage == null ? '—' : x.average_percentage + '%') + '</td><td>' + (x.attendance_percentage == null ? '—' : x.attendance_percentage + '%') + '</td><td><button class="secondary" data-report-card="' + x.student_id + '" data-report-class="' + report.class.id + '">Open</button></td></tr>').join('') +
       '</tbody></table></div><p class="tiny muted">Attendance percentage is based on recorded class sessions; late arrivals count as present. Learners without quiz attempts are unranked.</p></div>');
+}
+
+
+function reportCardWorkspace() {
+  const card = state.reportCard;
+  const attendance = card.summary.attendance || {};
+  return '<div class="report-actions"><button class="secondary" id="back-class-report">← Back to class report</button><button class="primary" id="print-report-card">Print / Save as PDF</button></div>' +
+    '<article class="panel report-card-print" id="printable-report-card">' +
+    '<div class="report-card-header"><div><p class="eyebrow">EXAMPREP KENYA · STUDENT REPORT</p><h2>' + esc(card.school.name) + '</h2><p>' + esc(card.class.level || card.class.name) + ' ' + esc(card.class.stream || '') + ' · Academic year ' + esc(card.class.academic_year) + '</p></div><div class="report-card-stamp">ACADEMIC<br>REPORT</div></div>' +
+    '<div class="report-identity"><div><small>STUDENT NAME</small><strong>' + esc(card.student.name) + '</strong></div><div><small>CLASS</small><strong>' + esc(card.class.name + (card.class.stream ? " " + card.class.stream : "")) + '</strong></div><div><small>ISSUED</small><strong>' + esc(card.issued_at) + '</strong></div></div>' +
+    '<h3>Academic performance</h3><div class="table-wrap"><table><thead><tr><th>Subject</th><th>Quiz attempts</th><th>Questions</th><th>Score</th><th>Average</th></tr></thead><tbody>' +
+    card.subjects.map(x => '<tr><td>' + esc(x.subject) + '</td><td>' + x.attempts + '</td><td>' + x.total + '</td><td>' + x.score + '</td><td>' + (x.average_percentage == null ? 'No data' : x.average_percentage + '%') + '</td></tr>').join('') +
+    '</tbody></table></div><div class="report-card-stats"><div><small>Overall quiz average</small><strong>' + (card.summary.average_percentage == null ? 'No data' : card.summary.average_percentage + '%') + '</strong></div><div><small>Quiz attempts</small><strong>' + card.summary.quiz_attempts + '</strong></div><div><small>Attendance rate</small><strong>' + (card.summary.attendance_percentage == null ? 'No data' : card.summary.attendance_percentage + '%') + '</strong></div></div>' +
+    '<h3>Attendance record</h3><div class="report-attendance"><span>Present: <b>' + (attendance.present || 0) + '</b></span><span>Late: <b>' + (attendance.late || 0) + '</b></span><span>Absent: <b>' + (attendance.absent || 0) + '</b></span><span>Excused: <b>' + (attendance.excused || 0) + '</b></span><span>Total sessions: <b>' + card.summary.attendance_sessions + '</b></span></div>' +
+    '<h3>Teacher comments</h3><textarea class="report-comment" id="report-card-comment" rows="4" placeholder="Add a teacher comment before printing...">' + esc(state.reportCardComment || '') + '</textarea>' +
+    '<div class="report-signatures"><div>Class teacher signature</div><div>Parent / guardian signature</div><div>School stamp</div></div><p class="report-card-footnote">Generated from ExamPrep Kenya learning and attendance records. Teacher comments are added locally for this printout and are not saved to the school record.</p></article>';
 }
 
 function render() {
@@ -411,6 +428,19 @@ async function bindActions() {
       render();
     } catch (error) { state.error = error.message; render(); }
   });
+  document.querySelectorAll("[data-report-card]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      state.reportCard = await request("/api/classes/" + button.dataset.reportClass + "/students/" + button.dataset.reportCard + "/report-card");
+      state.reportCardComment = "";
+      render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
+  const backReport = document.querySelector("#back-class-report");
+  if (backReport) backReport.addEventListener("click", () => { state.reportCard = null; render(); });
+  const printReport = document.querySelector("#print-report-card");
+  if (printReport) printReport.addEventListener("click", () => window.print());
+  const comment = document.querySelector("#report-card-comment");
+  if (comment) comment.addEventListener("input", () => { state.reportCardComment = comment.value; });
   const loadAttendance = document.querySelector("#load-attendance");
   if (loadAttendance) loadAttendance.addEventListener("click", async () => {
     const classId = Number(document.querySelector("#attendance-class").value);
