@@ -1035,6 +1035,72 @@ with TestClient(app) as client:
           "Publishing a previously cancelled slot rechecks for newly created timetable clashes")
 
 
+
+
+    # Timetable editing with audit history, teacher substitution and school calendar events.
+    client.post(f"/api/admin/classes/{class_id}/teachers", headers=admin_headers,
+        json={"teacher_id":second_teacher_id, "subject":"Mathematics"})
+    replacement_published = client.patch(f"/api/admin/timetable/{replacement_slot.json()['id']}/status",
+        headers=admin_headers, json={"status":"published"})
+    check(replacement_published.status_code == 200, "Administrator publishes the replacement timetable slot")
+    replacement_id = replacement_slot.json()["id"]
+    edit_payload = {**timetable_payload, "term_id":timetable_term_id, "start_time":"09:00",
+                    "end_time":"10:00", "room":"Room C"}
+    edited_slot = client.patch(f"/api/admin/timetable/{replacement_id}", headers=admin_headers, json=edit_payload)
+    check(edited_slot.status_code == 200 and edited_slot.json()["start_time"] == "09:00",
+          "Administrator edits an open-term timetable slot")
+    timetable_history = client.get(f"/api/admin/timetable/{replacement_id}/history", headers=admin_headers)
+    check(timetable_history.status_code == 200 and len(timetable_history.json()) == 1
+          and timetable_history.json()[0]["previous"]["start_time"] == "08:00",
+          "Timetable edits preserve an audit history of previous values")
+    substitution = client.post(f"/api/admin/timetable/{replacement_id}/substitutions",
+        headers=admin_headers, json={"effective_date":"2026-05-04",
+            "substitute_teacher_id":second_teacher_id, "reason":"Original teacher attending training"})
+    check(substitution.status_code == 201 and substitution.json()["substitute_teacher"] == "Second Teacher",
+          "Administrator records a date-specific substitute teacher")
+    duplicate_substitution = client.post(f"/api/admin/timetable/{replacement_id}/substitutions",
+        headers=admin_headers, json={"effective_date":"2026-05-04",
+            "substitute_teacher_id":second_teacher_id, "reason":"Duplicate"})
+    check(duplicate_substitution.status_code == 409,
+          "Timetable prevents duplicate substitutions for the same lesson date")
+    student_substitutions = client.get("/api/timetable/substitutions", headers=student_headers)
+    parent_substitutions = client.get("/api/timetable/substitutions", headers=parent_headers)
+    check(student_substitutions.status_code == 200 and any(x["id"] == substitution.json()["id"] for x in student_substitutions.json()),
+          "Enrolled students can view substitutions for their class")
+    check(parent_substitutions.status_code == 200 and any(x["id"] == substitution.json()["id"] for x in parent_substitutions.json()),
+          "Linked parents can view substitutions for their learner's class")
+    event = client.post("/api/admin/calendar/events", headers=admin_headers, json={
+        "school_id":school_id, "term_id":timetable_term_id, "title":"School sports day",
+        "description":"Annual school sports activities", "event_type":"sports",
+        "event_date":"2026-05-06", "start_time":"09:00", "end_time":"15:00", "venue":"Main field"
+    })
+    check(event.status_code == 201 and event.json()["status"] == "draft",
+          "Administrator creates a draft school calendar event")
+    student_events_before = client.get("/api/calendar/events", headers=student_headers)
+    check(student_events_before.status_code == 200 and all(x["id"] != event.json()["id"] for x in student_events_before.json()),
+          "Students cannot view unpublished school calendar events")
+    event_published = client.patch(f"/api/admin/calendar/events/{event.json()['id']}/status",
+        headers=admin_headers, json={"status":"published"})
+    student_events = client.get("/api/calendar/events", headers=student_headers)
+    parent_events = client.get("/api/calendar/events", headers=parent_headers)
+    check(event_published.status_code == 200 and any(x["id"] == event.json()["id"] for x in student_events.json()),
+          "Students can view published events for their school")
+    check(any(x["id"] == event.json()["id"] for x in parent_events.json()),
+          "Linked parents can view published events for their learner's school")
+    other_term = client.post(f"/api/admin/schools/{other_school_id}/terms", headers=admin_headers,
+        json={"academic_year":"2026","term_number":1,"start_date":"2026-05-01","end_date":"2026-08-31"})
+    other_term_id = other_term.json()["id"]
+    other_school_event = client.post("/api/admin/calendar/events", headers=admin_headers, json={
+        "school_id":other_school_id, "term_id":other_term_id, "title":"Other school meeting",
+        "event_type":"meeting", "event_date":"2026-05-06"
+    })
+    client.patch(f"/api/admin/calendar/events/{other_school_event.json()['id']}/status",
+        headers=admin_headers, json={"status":"published"})
+    filtered_events = client.get("/api/calendar/events", headers=student_headers)
+    check(all(x["school_id"] != other_school_id for x in filtered_events.json()),
+          "Students cannot view calendar events from another school")
+
+
     print("\nALL MANAGEMENT API TESTS PASSED")
 
 temp_dir.cleanup()
