@@ -351,6 +351,7 @@ function parentWorkspace() {
       '<h4>Approved term report cards</h4>' + ((state.parentTermReportCards || []).length ? state.parentTermReportCards.map(item => '<div class="review-row"><div><b>' + esc(item.term_name) + ' · ' + esc(item.academic_year) + '</b><small>Approved ' + esc(item.approved_at ? new Date(item.approved_at).toLocaleDateString() : '') + '</small></div><button class="secondary" data-parent-term-card="' + item.id + '">View / print</button></div>').join('') : '<p class="muted">No approved term report cards have been released yet.</p>') +
             '<h4>Published examination results</h4>' + ((state.parentExams || []).length ? state.parentExams.map(item => '<div class="review-row"><div><b>' + esc(item.title) + '</b><small>' + esc(item.exam_type) + ' · ' + esc(item.class_name) + ' · ' + esc(item.academic_year) + '</small></div><button class="secondary" data-parent-exam-result="' + item.id + '">View result slip</button></div>').join('') : '<p class="muted">No published examination results are available yet.</p>') +
       (state.parentExamResult ? examResultSlip(state.parentExamResult, true) : '') +
+      '<h4>Live class schedule</h4>' + ((state.parentLiveSessions || []).length ? state.parentLiveSessions.map(item => '<div class="review-row"><div><b>'+esc(item.title)+'</b><small>'+esc(item.status)+' · '+esc(new Date(item.starts_at).toLocaleString())+' · '+esc(item.teacher_name)+'</small></div>'+(item.recording_url?'<a href="'+esc(item.recording_url)+'" target="_blank" rel="noopener noreferrer">Recording</a>':'')+'</div>').join('') : '<p class="muted">No live class schedule loaded for this learner.</p>') +
             '<h4>Attendance history</h4><p class="tiny muted">' + present + ' present or late · ' + attendance.filter(item => item.status === 'absent').length + ' absent · ' + attendance.filter(item => item.status === 'excused').length + ' excused</p>' +
       (attendance.length ? attendance.map(item => '<div class="review-row"><div><b>' + esc(item.attendance_date) + ' · ' + esc(item.status) + '</b><small>' + esc(item.school_name) + ' · ' + esc(item.class_name) + (item.stream ? ' ' + esc(item.stream) : '') + (item.note ? ' · ' + esc(item.note) : '') + '</small></div></div>').join('') : '<p class="muted">No attendance records have been recorded yet.</p>') +
       '</div>';
@@ -546,15 +547,16 @@ async function bindActions() {
   document.querySelectorAll("[data-parent-student]").forEach(button => button.addEventListener("click", async () => {
     try {
       state.parentStudentId = Number(button.dataset.parentStudent);
-      const [performance, attendance, reportCards, termReportCards, parentExams, parentAssignments] = await Promise.all([
+      const [performance, attendance, reportCards, termReportCards, parentExams, parentAssignments, parentLiveSessions] = await Promise.all([
         request("/api/parent/students/" + state.parentStudentId + "/performance"),
         request("/api/parent/students/" + state.parentStudentId + "/attendance"),
         request("/api/parent/students/" + state.parentStudentId + "/report-cards"),
         request("/api/parent/students/" + state.parentStudentId + "/term-report-cards"),
         request("/api/parent/students/" + state.parentStudentId + "/exams"),
-        request("/api/parent/students/" + state.parentStudentId + "/assignments")
+        request("/api/parent/students/" + state.parentStudentId + "/assignments"),
+        request("/api/parent/students/" + state.parentStudentId + "/live-sessions")
       ]);
-      state.parentPerformance = performance; state.parentAttendance = attendance; state.parentReportCards = reportCards; state.parentTermReportCards = termReportCards; state.parentExams = parentExams; state.parentAssignments=parentAssignments; state.parentExamResult = null;
+      state.parentPerformance = performance; state.parentAttendance = attendance; state.parentReportCards = reportCards; state.parentTermReportCards = termReportCards; state.parentExams = parentExams; state.parentAssignments=parentAssignments; state.parentLiveSessions=parentLiveSessions; state.parentExamResult = null;
       tab = "parent"; render();
     } catch (error) { state.error = error.message; render(); }
   }));
