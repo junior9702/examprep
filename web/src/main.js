@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, messageSchoolId: 0, quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -80,9 +80,9 @@ async function refresh() {
     } else if (role === "administrator") {
       const [stats, users, courses, assignments, materials] = await Promise.all([
         request("/api/admin/overview"), request("/api/admin/users"), request("/api/admin/courses"),
-        request("/api/teacher/assignments"), request("/api/files?purpose=study_material")
+        request("/api/teacher/assignments"), request("/api/files?purpose=study_material"), request("/api/admin/schools")
       ]);
-      Object.assign(state, { stats, users: users.users || [], courses, assignments, materials });
+      Object.assign(state, { stats, users: users.users || [], courses, assignments, materials, schools });
     } else {
       state.error = "This dashboard is not available for the current account role.";
     }
@@ -95,7 +95,7 @@ function shell(content) {
   if (user.role === "student") nav.push(["learning","Learning centre"],["practice","Practice exams"]);
   if (user.role === "teacher") nav.push(["teaching","Teaching workspace"]);
   nav.push(["assignments","Assignments"],["materials","Study materials"]);
-  if (user.role === "administrator") nav.push(["people","Users & courses"]);
+  if (user.role === "administrator") nav.push(["people","Users & courses"],["schools","School management"]);
   root.innerHTML = '<div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark small">EP</span><span>ExamPrep <b>Kenya</b></span></div><div class="side-caption">WORKSPACE</div><nav>' +
     nav.map(([id,label]) => '<button class="nav-item ' + (tab === id ? "active" : "") + '" data-tab="' + id + '">' + label + '</button>').join("") +
     '</nav><div class="sidebar-bottom"><div class="user-mini"><div class="avatar">' + esc((user.full_name || "U").slice(0,1).toUpperCase()) + '</div><div><b>' + esc(user.full_name) + '</b><small>' + esc(roleName(user.role)) + '</small></div></div><button class="nav-item" id="logout">Sign out</button></div></aside>' +
@@ -104,7 +104,7 @@ function shell(content) {
   document.querySelector("#logout").addEventListener("click", () => { token=""; user=null; localStorage.removeItem("examprep_token"); localStorage.removeItem("examprep_user"); authView(); });
 }
 
-function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management" })[tab] || "Dashboard"; }
+function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management" })[tab] || "Dashboard"; }
 function statCard(label, value) { return '<article class="stat-card"><span>' + esc(label) + '</span><strong>' + esc(value ?? 0) + '</strong></article>'; }
 function fileCard(file) {
   return '<article class="file-card"><div class="file-icon">FILE</div><div class="file-info"><b>' + esc(file.original_name) + '</b><small>' + Math.max(1, Math.round((file.size_bytes || 0)/1024)) + ' KB</small></div><button class="secondary" data-download="' + file.id + '">Download</button></article>';
@@ -144,7 +144,15 @@ function render() {
       state.users.map((account) => '<div class="user-row"><div><b>' + esc(account.full_name) + '</b><small>' + esc(account.email) + ' · ' + esc(account.role) + '</small></div><select data-role-user="' + account.id + '"><option value="student" ' + (account.role==="student"?"selected":"") + '>Student</option><option value="teacher" ' + (account.role==="teacher"?"selected":"") + '>Teacher</option><option value="parent" ' + (account.role==="parent"?"selected":"") + '>Parent</option><option value="administrator" ' + (account.role==="administrator"?"selected":"") + '>Administrator</option></select></div>').join("") +
       '</div><form id="course-form" class="panel create-panel"><h3>Create a course</h3><label>Category<input name="category" required placeholder="e.g. KCSE"></label><label>Subject<input name="subject" required placeholder="e.g. Mathematics"></label><label>Course title<input name="title" required></label><label>Description<textarea name="description" rows="2"></textarea></label><label>Level<input name="level" value="General"></label><button class="primary">Create course</button></form><div class="panel"><h3>Courses</h3>' + state.courses.map((c) => '<div class="course-admin-card"><div class="user-row"><div><b>' + esc(c.title) + '</b><small>' + esc(c.category) + ' · ' + esc(c.subject) + '</small></div>' + (c.is_published ? '<span class="pill">Published</span><button class="secondary" data-review-course="' + c.id + '">Review teacher drafts</button>' : '<button class="secondary" data-publish-course="' + c.id + '">Publish course first</button>') + '</div>' + (c.is_published ? '<form class="question-create-form" data-course-question="' + c.id + '"><h4>Add an exam question</h4><label>Question<textarea name="prompt" rows="2" required></textarea></label><div class="question-option-grid"><label>Option A<input name="option_a" required></label><label>Option B<input name="option_b" required></label><label>Option C<input name="option_c" required></label><label>Option D<input name="option_d" required></label></div><div class="question-option-grid"><label>Correct answer<select name="answer"><option>A</option><option>B</option><option>C</option><option>D</option></select></label><label>Difficulty<select name="difficulty"><option>easy</option><option selected>medium</option><option>hard</option></select></label></div><label>Explanation<textarea name="explanation" rows="2" placeholder="Explain why the answer is correct"></textarea></label><button class="primary">Add and publish question</button></form><form class="lesson-create-form" data-course-lesson="' + c.id + '"><h4>Add a learning lesson</h4><label>Lesson title<input name="title" required maxlength="200"></label><div class="question-option-grid"><label>Content type<select name="lesson_type"><option value="notes">Lesson notes</option><option value="video">Video link</option><option value="document">Document link</option></select></label><label>Order<input name="position" type="number" min="0" value="0"></label></div><label>Lesson content / instructions<textarea name="body" rows="4" placeholder="Write lesson notes, examples and key points"></textarea></label><label>Media URL (optional)<input name="media_url" type="url" placeholder="https://..."></label><button class="primary">Create and publish lesson</button></form>' : '<p class="muted small-text">Publish this course before adding student questions or lessons.</p>') + '</div>').join("") + '</div>';
   }
-  if (tab === "people" && state.contentReview) {
+  } else if (tab === "schools" && user.role === "administrator") {
+    html = '<div class="section-heading"><h2>Schools, classes and streams</h2><p>Set up school records, organise classes and manage student and teacher placement.</p></div>' +
+      '<form id="school-form" class="panel create-panel"><h3>Register a school</h3><div class="question-option-grid"><label>School name<input name="name" required maxlength="200" placeholder="e.g. Rongo Secondary School"></label><label>School code<input name="code" required maxlength="40" pattern="[A-Za-z0-9_-]+" placeholder="e.g. RONGO-001"></label></div><label>County<input name="county" maxlength="100" placeholder="e.g. Migori"></label><button class="primary">Register school</button></form>' +
+      (state.schools.map(school => '<article class="panel school-card"><div class="panel-head"><div><span class="pill">' + esc(school.code) + '</span><h3>' + esc(school.name) + '</h3><p class="muted">' + esc(school.county || "County not set") + ' · ' + esc(school.classes) + ' classes</p></div><button class="secondary" data-school-classes="' + school.id + '">Load classes</button></div>' +
+      '<form class="lesson-create-form" data-create-class="' + school.id + '"><h4>Create class / stream</h4><div class="question-option-grid"><label>Class name<input name="name" required placeholder="Form 1"></label><label>Level<input name="level" placeholder="Senior Secondary"></label><label>Stream<input name="stream" placeholder="East"></label><label>Academic year<input name="academic_year" required minlength="4" maxlength="12" value="' + new Date().getFullYear() + '"></label></div><button class="primary">Create class</button></form>' +
+      ((state.schoolClasses[school.id] || []).map(cls => '<div class="review-row"><div><b>' + esc(cls.name) + (cls.stream ? ' · ' + esc(cls.stream) : '') + '</b><small>' + esc(cls.level) + ' · ' + esc(cls.academic_year) + ' · ' + esc(cls.students) + ' students · ' + esc(cls.teachers) + ' teachers</small></div></div>' +
+      '<div class="question-option-grid"><form class="school-enrol-form" data-class-id="' + cls.id + '"><label>Enrol student<select name="student_id" required><option value="">Select student</option>' + state.users.filter(u => u.role === "student").map(u => '<option value="' + u.id + '">' + esc(u.full_name) + ' · ' + esc(u.email) + '</option>').join('') + '</select></label><button class="secondary">Enrol student</button></form><form class="school-teacher-form" data-class-id="' + cls.id + '"><label>Assign teacher<select name="teacher_id" required><option value="">Select teacher</option>' + state.users.filter(u => u.role === "teacher").map(u => '<option value="' + u.id + '">' + esc(u.full_name) + '</option>').join('') + '</select></label><label>Subject<input name="subject" placeholder="Mathematics"></label><button class="secondary">Assign teacher</button></form></div>'
+      )).join('') || '<p class="muted small-text">Load this school’s classes to manage enrolments and teacher assignments.</p>') + '</article>').join('') || '<div class="empty">No schools registered yet. Register the first school above.</div>');
+    if (tab === "people" && state.contentReview) {
     const review = state.contentReview;
     html += '<div class="panel review-panel"><div class="panel-head"><div><p class="eyebrow">CONTENT MODERATION</p><h3>Draft review · ' + esc(review.course_title || "Course") + '</h3></div><button class="secondary" id="close-content-review">Close</button></div><h4>Lesson drafts (' + review.lessons.length + ')</h4>' + (review.lessons.map(item => '<div class="review-row"><div><b>' + esc(item.title) + '</b><small>' + esc(item.lesson_type) + ' · order ' + esc(item.position) + '</small></div><button class="primary" data-publish-draft-lesson="' + item.id + '">Publish lesson</button></div>').join("") || '<p class="muted">No lesson drafts waiting.</p>') + '<h4>Question drafts (' + review.questions.length + ')</h4>' + (review.questions.map(item => '<div class="review-row"><div><b>' + esc(item.prompt) + '</b><small>' + esc(item.difficulty) + '</small></div><button class="primary" data-publish-draft-question="' + item.id + '">Publish question</button></div>').join("") || '<p class="muted">No question drafts waiting.</p>') + '</div>';
   }
@@ -303,6 +311,53 @@ async function bindActions() {
     } catch (error) { state.error = error.message; render(); }
   }));
 
+  const schoolForm = document.querySelector("#school-form");
+  if (schoolForm) schoolForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(schoolForm);
+    try {
+      await request("/api/admin/schools", { method:"POST", body:JSON.stringify({ name:data.get("name"), code:data.get("code"), county:data.get("county") || "" }) });
+      state.message = "School registered.";
+      await refresh(); tab = "schools"; render();
+    } catch (error) { state.error = error.message; render(); }
+  });
+  document.querySelectorAll("[data-school-classes]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      const id = Number(button.dataset.schoolClasses);
+      state.schoolClasses[id] = await request("/api/admin/schools/" + id + "/classes");
+      render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
+  document.querySelectorAll("[data-create-class]").forEach(form => form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    try {
+      await request("/api/admin/schools/" + form.dataset.createClass + "/classes", { method:"POST", body:JSON.stringify({
+        name:data.get("name"), level:data.get("level") || "", stream:data.get("stream") || "", academic_year:data.get("academic_year")
+      }) });
+      state.schoolClasses[form.dataset.createClass] = await request("/api/admin/schools/" + form.dataset.createClass + "/classes");
+      state.message = "Class created.";
+      await refresh(); tab = "schools"; render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
+  document.querySelectorAll(".school-enrol-form").forEach(form => form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    try {
+      await request("/api/admin/classes/" + form.dataset.classId + "/students", { method:"POST", body:JSON.stringify({ student_id:Number(data.get("student_id")) }) });
+      state.message = "Student enrolled.";
+      await refresh(); tab = "schools"; render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
+  document.querySelectorAll(".school-teacher-form").forEach(form => form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    try {
+      await request("/api/admin/classes/" + form.dataset.classId + "/teachers", { method:"POST", body:JSON.stringify({ teacher_id:Number(data.get("teacher_id")), subject:data.get("subject") || "" }) });
+      state.message = "Teacher assigned.";
+      await refresh(); tab = "schools"; render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
   const courseForm = document.querySelector("#course-form");
   if (courseForm) courseForm.addEventListener("submit", async (event) => {
     event.preventDefault(); const data = new FormData(courseForm);
