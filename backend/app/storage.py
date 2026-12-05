@@ -62,6 +62,7 @@ def _headers(key: str) -> dict[str, str]:
 def _file_json(item: models.FileAsset) -> dict:
     return {
         "id": item.id,
+        "uploader_id": item.uploader_id,
         "purpose": item.purpose,
         "original_name": item.original_name,
         "content_type": item.content_type,
