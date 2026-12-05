@@ -1104,11 +1104,6 @@ with TestClient(app) as client:
           "Students cannot view calendar events from another school")
 
 
-    print("\nALL MANAGEMENT API TESTS PASSED")
-
-temp_dir.cleanup()
-
-
 
     # Parent–teacher communication: enforce linked learner and assigned class.
     with SessionLocal() as db:
@@ -1149,3 +1144,56 @@ temp_dir.cleanup()
     student_messages = client.get(f"/api/communication/threads/{communication_thread_id}/messages", headers=student_headers)
     check(student_messages.status_code == 403 or student_messages.status_code == 404,
           "Unrelated student cannot access private conversation")
+
+    # Confidential wellbeing and safeguarding workflow.
+    student_report = client.post("/api/wellbeing/reports", headers=student_headers, json={
+        "class_id": communication_class_id, "category": "bullying", "urgency": "urgent",
+        "description": "I am being repeatedly bullied during school breaks."
+    })
+    check(student_report.status_code == 201, "Student can submit a confidential wellbeing report")
+    wellbeing_case_id = student_report.json()["id"]
+    student_my_reports = client.get("/api/wellbeing/my-reports", headers=student_headers)
+    check(student_my_reports.status_code == 200 and any(x["id"] == wellbeing_case_id for x in student_my_reports.json()),
+          "Student can see their own report status")
+    parent_wrong_access = client.get(f"/api/wellbeing/cases/{wellbeing_case_id}", headers=parent_headers)
+    check(parent_wrong_access.status_code == 404, "Linked parent cannot open a report submitted by the student")
+    teacher_unassigned = client.get("/api/teacher/wellbeing/cases", headers=teacher_headers)
+    check(teacher_unassigned.status_code == 200 and all(x["id"] != wellbeing_case_id for x in teacher_unassigned.json()),
+          "Teacher cannot see unassigned safeguarding cases")
+    admin_cases = client.get("/api/admin/wellbeing/cases", headers=admin_headers)
+    check(admin_cases.status_code == 200 and any(x["id"] == wellbeing_case_id for x in admin_cases.json()),
+          "Administrator can review school safeguarding cases")
+    assigned_case = client.patch(f"/api/admin/wellbeing/cases/{wellbeing_case_id}", headers=admin_headers, json={
+        "status": "reviewing", "assigned_to": communication_teacher_id
+    })
+    check(assigned_case.status_code == 200 and assigned_case.json()["assigned_to"] == communication_teacher_id,
+          "Administrator can assign case to an active class teacher")
+    assigned_cases = client.get("/api/teacher/wellbeing/cases", headers=teacher_headers)
+    check(assigned_cases.status_code == 200 and any(x["id"] == wellbeing_case_id for x in assigned_cases.json()),
+          "Assigned teacher can review the safeguarding case")
+    note_response = client.post(f"/api/wellbeing/cases/{wellbeing_case_id}/notes", headers=teacher_headers,
+        json={"note": "Met with the learner privately and agreed a follow-up check-in."})
+    check(note_response.status_code == 201, "Assigned teacher can add a restricted follow-up note")
+    student_detail = client.get(f"/api/wellbeing/cases/{wellbeing_case_id}", headers=student_headers)
+    check(student_detail.status_code == 200 and "internal_notes" not in student_detail.json(),
+          "Reporter cannot view restricted internal case notes")
+    teacher_detail = client.get(f"/api/wellbeing/cases/{wellbeing_case_id}", headers=teacher_headers)
+    check(teacher_detail.status_code == 200 and len(teacher_detail.json()["internal_notes"]) == 1,
+          "Assigned teacher can view internal follow-up notes")
+    parent_report = client.post("/api/wellbeing/reports", headers=parent_headers, json={
+        "student_id": communication_student_id, "class_id": communication_class_id,
+        "category": "health_concern", "urgency": "normal",
+        "description": "Please check in with my child about a recurring wellbeing concern."
+    })
+    check(parent_report.status_code == 201, "Linked parent can report a concern for their learner")
+    other_student_report = client.post("/api/wellbeing/reports", headers=student_headers, json={
+        "student_id": communication_student_id, "class_id": communication_class_id,
+        "category": "safety", "urgency": "normal", "description": "Attempt to report for another learner."
+    })
+    check(other_student_report.status_code == 403, "Student cannot submit a report for another learner")
+    events = client.get(f"/api/wellbeing/cases/{wellbeing_case_id}/history", headers=admin_headers)
+    check(events.status_code == 200 and any(x["event_type"] == "assigned" for x in events.json()),
+          "Safeguarding case keeps an assignment audit history")
+
+    print("\\nALL MANAGEMENT API TESTS PASSED")
+temp_dir.cleanup()
