@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], teacherLiveSessions: [], studentLiveSessions: [], parentLiveSessions: [], timetable: [], announcements: [], quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], teacherLiveSessions: [], studentLiveSessions: [], parentLiveSessions: [], timetable: [], timetableSubstitutions: [], calendarEvents: [], announcements: [], quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -100,6 +100,10 @@ async function refresh() {
     }
     state.announcements = await request("/api/announcements");
     state.timetable = await request("/api/timetable");
+    const [timetableSubstitutions, calendarEvents] = await Promise.all([
+      request("/api/timetable/substitutions"), request("/api/calendar/events")
+    ]);
+    Object.assign(state, { timetableSubstitutions, calendarEvents });
   } catch (error) { state.error = error.message; }
   render();
 }
@@ -230,21 +234,29 @@ function announcementsWorkspace() {
 function timetableWorkspace() {
   const rows = state.timetable || [];
   const days = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
-  let html = '<div class="section-heading"><div><h2>Class timetable</h2><p>Published weekly lessons, teachers and room allocations for your permitted classes.</p></div>' +
-    (user.role === "administrator" ? '<span class="pill">Administrator planning</span>' : '') + '</div>';
+  let html = '<div class="section-heading"><div><h2>Class timetable & school calendar</h2><p>Weekly lessons, planned substitutions and one-off school events.</p></div></div>';
   if (user.role === "administrator") {
     const classes = (state.attendanceClasses || []).map(item => '<option value="' + item.id + '">' + esc(item.school_name + ' · ' + item.name + (item.stream ? ' ' + item.stream : '') + ' · ' + item.academic_year) + '</option>').join('');
     const teachers = (state.users || []).filter(item => item.role === "teacher" && item.is_active).map(item => '<option value="' + item.id + '">' + esc(item.full_name) + '</option>').join('');
-    const terms = Object.entries(state.academicTerms || {}).flatMap(([schoolId, items]) => items.map(term => '<option value="' + term.id + '">' + esc(term.name + ' · ' + term.academic_year) + '</option>')).join('');
-    html += '<form id="timetable-form" class="panel create-panel"><h3>Add a lesson slot</h3><div class="form-grid"><label>Class<select name="class_id" required><option value="">Choose class</option>' + classes + '</select></label><label>Academic term<select name="term_id" required><option value="">Choose term</option>' + terms + '</select></label><label>Subject<input name="subject" required maxlength="120" placeholder="e.g. Mathematics"></label><label>Teacher<select name="teacher_id" required><option value="">Choose assigned subject teacher</option>' + teachers + '</select></label><label>Day<select name="weekday" required>' + days.map((day,index) => '<option value="' + index + '">' + day + '</option>').join('') + '</select></label><label>Room / venue<input name="room" maxlength="120" placeholder="e.g. Room 4"></label><label>Starts<input type="time" name="start_time" required></label><label>Ends<input type="time" name="end_time" required></label></div><p class="muted">New slots are saved as drafts. Publish only after checking the complete class, teacher and room schedule.</p><button class="primary">Save timetable draft</button></form>';
+    const terms = Object.values(state.academicTerms || {}).flat().map(term => '<option value="' + term.id + '">' + esc(term.name + ' · ' + term.academic_year) + '</option>').join('');
+    html += '<form id="timetable-form" class="panel create-panel"><h3>Add a lesson slot</h3><div class="form-grid"><label>Class<select name="class_id" required><option value="">Choose class</option>' + classes + '</select></label><label>Academic term<select name="term_id" required><option value="">Choose term</option>' + terms + '</select></label><label>Subject<input name="subject" required maxlength="120"></label><label>Teacher<select name="teacher_id" required><option value="">Choose assigned subject teacher</option>' + teachers + '</select></label><label>Day<select name="weekday" required>' + days.map((day,index) => '<option value="' + index + '">' + day + '</option>').join('') + '</select></label><label>Room / venue<input name="room" maxlength="120"></label><label>Starts<input type="time" name="start_time" required></label><label>Ends<input type="time" name="end_time" required></label></div><p class="muted">New slots are saved as drafts. Clash checks run before saving and publishing.</p><button class="primary">Save timetable draft</button></form>';
+    html += '<form id="calendar-event-form" class="panel create-panel"><h3>Add a one-off school event</h3><div class="form-grid"><label>School<select name="school_id" required><option value="">Choose school</option>' + (state.schools || []).map(school => '<option value="' + school.id + '">' + esc(school.name) + '</option>').join('') + '</select></label><label>Academic term<select name="term_id" required><option value="">Choose term</option>' + terms + '</select></label><label>Event title<input name="title" required maxlength="180"></label><label>Type<select name="event_type"><option value="school_event">School event</option><option value="assembly">Assembly</option><option value="sports">Sports day</option><option value="examination">Examination</option><option value="meeting">Meeting</option><option value="holiday">Holiday</option></select></label><label>Date<input name="event_date" type="date" required></label><label>Venue<input name="venue" maxlength="160"></label><label>Starts (optional)<input name="start_time" type="time"></label><label>Ends (optional)<input name="end_time" type="time"></label></div><label>Description<textarea name="description" rows="2"></textarea></label><button class="primary">Save event draft</button></form>';
   }
-  if (!rows.length) return html + '<div class="empty">No timetable slots are available for your account yet.</div>';
-  const grouped = rows.reduce((acc,item) => ((acc[item.weekday] ||= []).push(item),acc), {});
-  html += Object.keys(grouped).sort((a,b)=>Number(a)-Number(b)).map(day => '<section class="panel"><h3>' + days[Number(day)] + '</h3><div class="table-wrap"><table><thead><tr><th>Time</th><th>Class</th><th>Subject</th><th>Teacher</th><th>Room</th><th>Term</th>' + (user.role === "administrator" ? '<th>Status / action</th>' : '') + '</tr></thead><tbody>' +
-    grouped[day].map(item => '<tr><td>' + esc(item.start_time + '–' + item.end_time) + '</td><td>' + esc(item.class_name) + '</td><td>' + esc(item.subject) + '</td><td>' + esc(item.teacher_name) + '</td><td>' + esc(item.room || '—') + '</td><td>' + esc(item.term_name + ' ' + item.academic_year) + '</td>' + (user.role === "administrator" ? '<td>' + esc(item.status) + (item.status === "draft" ? ' <button class="secondary" data-timetable-status="' + item.id + '" data-status="published">Publish</button>' : item.status === "published" ? ' <button class="secondary" data-timetable-status="' + item.id + '" data-status="cancelled">Cancel</button>' : '') + '</td>' : '') + '</tr>').join('') + '</tbody></table></div></section>').join('');
+  if (rows.length) {
+    const grouped = rows.reduce((acc,item) => ((acc[item.weekday] ||= []).push(item),acc), {});
+    html += Object.keys(grouped).sort((a,b)=>Number(a)-Number(b)).map(day => '<section class="panel"><h3>' + days[Number(day)] + '</h3><div class="table-wrap"><table><thead><tr><th>Time</th><th>Class</th><th>Subject</th><th>Teacher</th><th>Room</th><th>Term</th>' + (user.role === "administrator" ? '<th>Actions</th>' : '') + '</tr></thead><tbody>' +
+      grouped[day].map(item => '<tr><td>' + esc(item.start_time + '–' + item.end_time) + '</td><td>' + esc(item.class_name) + '</td><td>' + esc(item.subject) + '</td><td>' + esc(item.teacher_name) + '</td><td>' + esc(item.room || '—') + '</td><td>' + esc(item.term_name + ' ' + item.academic_year) + '</td>' + (user.role === "administrator" ? '<td>' + esc(item.status) + (item.status !== "cancelled" ? ' <button class="secondary" data-edit-timetable="' + item.id + '">Edit</button>' : '') + (item.status === "draft" ? ' <button class="secondary" data-timetable-status="' + item.id + '" data-status="published">Publish</button>' : item.status === "published" ? ' <button class="secondary" data-timetable-status="' + item.id + '" data-status="cancelled">Cancel</button><button class="secondary" data-substitute="' + item.id + '">Substitute</button>' : '') + '</td>' : '') + '</tr>').join('') + '</tbody></table></div></section>').join('');
+  } else {
+    html += '<div class="empty">No timetable slots are available for your account yet.</div>';
+  }
+  if (user.role === "administrator" && rows.some(item => item.status === "published")) {
+    const teachers = (state.users || []).filter(item => item.role === "teacher" && item.is_active).map(item => '<option value="' + item.id + '">' + esc(item.full_name) + '</option>').join('');
+    html += '<section class="panel"><h3>Record a teacher substitution</h3><form id="substitution-form"><div class="form-grid"><label>Published lesson<select name="entry_id" required><option value="">Choose lesson</option>' + rows.filter(item => item.status === "published").map(item => '<option value="' + item.id + '">' + esc(item.class_name + ' · ' + item.subject + ' · ' + item.weekday_name + ' ' + item.start_time) + '</option>').join('') + '</select></label><label>Substitute teacher<select name="substitute_teacher_id" required><option value="">Choose teacher</option>' + teachers + '</select></label><label>Effective date<input name="effective_date" type="date" required></label><label>Reason<input name="reason" maxlength="500" required></label></div><button class="primary">Record substitution</button></form></section>';
+  }
+  html += '<section class="panel"><h3>Teacher substitutions</h3>' + ((state.timetableSubstitutions || []).length ? '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Class</th><th>Subject</th><th>Original teacher</th><th>Substitute</th><th>Reason</th></tr></thead><tbody>' + state.timetableSubstitutions.map(item => '<tr><td>' + esc(item.effective_date) + '</td><td>' + esc(item.class_name) + '</td><td>' + esc(item.subject) + '</td><td>' + esc(item.original_teacher) + '</td><td>' + esc(item.substitute_teacher) + '</td><td>' + esc(item.reason) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="muted">No substitutions recorded.</p>') + '</section>';
+  html += '<section class="panel"><h3>School calendar</h3>' + ((state.calendarEvents || []).length ? state.calendarEvents.map(item => '<article class="panel"><div class="panel-head"><div><span class="pill">' + esc(item.event_type) + '</span><h3>' + esc(item.title) + '</h3><small>' + esc(item.school_name + ' · ' + item.class_name) + '</small></div><span>' + esc(item.event_date) + '</span></div><p>' + esc(item.description) + '</p><p class="muted">' + esc((item.start_time ? item.start_time + '–' + item.end_time : 'All day') + (item.venue ? ' · ' + item.venue : '')) + '</p>' + (user.role === "administrator" ? '<span class="pill">' + esc(item.status) + '</span>' + (item.status === "draft" ? ' <button class="secondary" data-calendar-status="' + item.id + '" data-status="published">Publish</button>' : item.status === "published" ? ' <button class="secondary" data-calendar-status="' + item.id + '" data-status="cancelled">Cancel</button>' : '') : '') + '</article>').join('') : '<p class="muted">No calendar events are available.</p>') + '</section>';
   return html;
 }
-
 function liveClassroomWorkspace() {
   if (user.role === "student") {
     const rows = state.studentLiveSessions || [];
@@ -699,6 +711,49 @@ async function bindActions() {
     try {
       await request("/api/admin/timetable/" + button.dataset.timetableStatus + "/status", {method:"PATCH", body:JSON.stringify({status:button.dataset.status})});
       state.timetable = await request("/api/timetable"); state.message = "Timetable status updated."; render();
+    } catch(error) { state.error=error.message; render(); }
+  }));
+  const calendarEventForm = document.querySelector("#calendar-event-form");
+  if (calendarEventForm) calendarEventForm.addEventListener("submit", async event => {
+    event.preventDefault(); const data = new FormData(calendarEventForm);
+    try {
+      await request("/api/admin/calendar/events", {method:"POST", body:JSON.stringify({
+        school_id:Number(data.get("school_id")), term_id:Number(data.get("term_id")),
+        title:data.get("title"), description:data.get("description") || "",
+        event_type:data.get("event_type"), event_date:data.get("event_date"),
+        start_time:data.get("start_time") || "", end_time:data.get("end_time") || "",
+        venue:data.get("venue") || ""
+      })});
+      state.calendarEvents=await request("/api/calendar/events"); state.message="Calendar event saved as a draft."; render();
+    } catch(error) { state.error=error.message; render(); }
+  });
+  document.querySelectorAll("[data-calendar-status]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      await request("/api/admin/calendar/events/"+button.dataset.calendarStatus+"/status",{method:"PATCH",body:JSON.stringify({status:button.dataset.status})});
+      state.calendarEvents=await request("/api/calendar/events"); state.message="Calendar event status updated."; render();
+    } catch(error) { state.error=error.message; render(); }
+  }));
+  const substitutionForm = document.querySelector("#substitution-form");
+  if (substitutionForm) substitutionForm.addEventListener("submit", async event => {
+    event.preventDefault(); const data = new FormData(substitutionForm);
+    try {
+      await request("/api/admin/timetable/"+data.get("entry_id")+"/substitutions",{method:"POST",body:JSON.stringify({
+        effective_date:data.get("effective_date"), substitute_teacher_id:Number(data.get("substitute_teacher_id")), reason:data.get("reason")
+      })});
+      state.timetableSubstitutions=await request("/api/timetable/substitutions"); state.message="Teacher substitution recorded."; render();
+    } catch(error) { state.error=error.message; render(); }
+  });
+  document.querySelectorAll("[data-edit-timetable]").forEach(button => button.addEventListener("click", async () => {
+    const item=state.timetable.find(x=>x.id===Number(button.dataset.editTimetable)); if(!item)return;
+    const start_time=prompt("Start time (HH:MM)",item.start_time); if(start_time===null)return;
+    const end_time=prompt("End time (HH:MM)",item.end_time); if(end_time===null)return;
+    const room=prompt("Room / venue",item.room || ""); if(room===null)return;
+    try {
+      await request("/api/admin/timetable/"+item.id,{method:"PATCH",body:JSON.stringify({
+        term_id:item.term_id,class_id:item.class_id,subject:item.subject,teacher_id:item.teacher_id,
+        weekday:item.weekday,start_time,end_time,room
+      })});
+      state.timetable=await request("/api/timetable"); state.message="Timetable slot updated; previous values were recorded."; render();
     } catch(error) { state.error=error.message; render(); }
   }));
   const announcementForm = document.querySelector("#announcement-form");
