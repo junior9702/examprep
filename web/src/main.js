@@ -81,9 +81,9 @@ async function refresh() {
       const parentStudents = await request("/api/parent/students");
       Object.assign(state, { parentStudents });
     } else if (role === "administrator") {
-      const [stats, users, courses, assignments, materials, schools, attendanceClasses] = await Promise.all([
+      const [stats, users, courses, assignments, materials, schools, attendanceClasses, teacherLiveSessions] = await Promise.all([
         request("/api/admin/overview"), request("/api/admin/users"), request("/api/admin/courses"),
-        request("/api/teacher/assignments"), request("/api/files?purpose=study_material"), request("/api/admin/schools"), request("/api/teacher/classes")
+        request("/api/teacher/assignments"), request("/api/files?purpose=study_material"), request("/api/admin/schools"), request("/api/teacher/classes"), request("/api/teacher/live-sessions")
       ]);
       const gradingScales = {}, academicTerms = {};
       await Promise.all(schools.map(async school => {
@@ -94,7 +94,7 @@ async function refresh() {
         gradingScales[school.id] = grading.bands || [];
         academicTerms[school.id] = terms;
       }));
-      Object.assign(state, { stats, users: users.users || [], courses, assignments, materials, schools, attendanceClasses, gradingScales, academicTerms });
+      Object.assign(state, { stats, users: users.users || [], courses, assignments, materials, schools, attendanceClasses, teacherLiveSessions, gradingScales, academicTerms });
     } else {
       state.error = "This dashboard is not available for the current account role.";
     }
