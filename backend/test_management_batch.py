@@ -435,6 +435,28 @@ with TestClient(app) as client:
         and report.json()["summary"]["attendance_percentage"] == 100.0,
         "Assigned teacher receives accurate class quiz and attendance performance report"
     )
+    card = client.get(
+        f"/api/classes/{class_id}/students/{student_record['id']}/report-card",
+        headers=teacher_headers
+    )
+    check(
+        card.status_code == 200
+        and card.json()["student"]["name"] == "Test Student"
+        and card.json()["summary"]["average_percentage"] == 100.0
+        and card.json()["summary"]["attendance_percentage"] == 100.0,
+        "Assigned teacher can generate learner report card with quiz and attendance summaries"
+    )
+    parent_card = client.get(
+        f"/api/classes/{class_id}/students/{student_record['id']}/report-card",
+        headers=parent_headers
+    )
+    check(parent_card.status_code == 200, "Linked parent can view learner report card")
+    denied_parent_card = client.get(
+        f"/api/classes/{class_id}/students/{teacher_id}/report-card",
+        headers=parent_headers
+    )
+    check(denied_parent_card.status_code == 404, "Parent cannot view report card for an unlinked learner")
+
     denied_report = client.get(f"/api/classes/{class_id}/reports", headers=student_headers)
     check(denied_report.status_code == 403, "Students cannot access class performance reports")
 
