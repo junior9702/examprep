@@ -855,6 +855,47 @@ with TestClient(app) as client:
     )
     check(forbidden.status_code == 403, "Student cannot access administrator user list")
 
+
+    # Live classroom scheduling and role-scoped access.
+    live_start = datetime(2026, 12, 10, 9, 0, tzinfo=timezone.utc)
+    live_payload = {
+        "class_id": class_id, "title": "Algebra live revision",
+        "description": "Revision and learner questions",
+        "starts_at": live_start.isoformat(),
+        "ends_at": datetime(2026, 12, 10, 10, 0, tzinfo=timezone.utc).isoformat(),
+        "meeting_url": "https://meet.google.com/abc-defg-hij"
+    }
+    live_created = client.post("/api/teacher/live-sessions", headers=teacher_headers, json=live_payload)
+    check(live_created.status_code == 201 and live_created.json()["status"] == "scheduled",
+          "Assigned teacher schedules a live classroom session")
+    live_id = live_created.json()["id"]
+    invalid_live = client.post("/api/teacher/live-sessions", headers=teacher_headers,
+        json={**live_payload, "ends_at": live_start.isoformat()})
+    check(invalid_live.status_code == 422, "Live session rejects invalid time ranges")
+    denied_live = client.post("/api/teacher/live-sessions", headers=student_headers, json=live_payload)
+    check(denied_live.status_code == 403, "Students cannot schedule live classroom sessions")
+    student_live = client.get("/api/student/live-sessions", headers=student_headers)
+    parent_live = client.get(f"/api/parent/students/{student_record['id']}/live-sessions", headers=parent_headers)
+    check(student_live.status_code == 200 and student_live.json()[0]["id"] == live_id
+          and parent_live.status_code == 200 and parent_live.json()[0]["id"] == live_id,
+          "Enrolled learner and linked parent can see the scheduled session")
+    unlinked_live = client.get(f"/api/parent/students/{teacher_id}/live-sessions", headers=parent_headers)
+    check(unlinked_live.status_code == 404, "Parent cannot see sessions for an unlinked learner")
+    joined_live = client.post(f"/api/student/live-sessions/{live_id}/join", headers=student_headers)
+    joined_again = client.post(f"/api/student/live-sessions/{live_id}/join", headers=student_headers)
+    check(joined_live.status_code == 200 and joined_again.status_code == 200
+          and joined_live.json()["joined"] is True,
+          "Student join participation is recorded idempotently")
+    student_live_after = client.get("/api/student/live-sessions", headers=student_headers)
+    check(student_live_after.status_code == 200 and student_live_after.json()[0]["joined"] is True,
+          "Student can see their live-session participation status")
+    completed_live = client.patch(f"/api/teacher/live-sessions/{live_id}/status",
+        headers=teacher_headers, json={"status":"completed"})
+    check(completed_live.status_code == 200 and completed_live.json()["status"] == "completed",
+          "Session teacher can mark a session completed")
+    hidden_join = client.post(f"/api/student/live-sessions/{live_id}/join", headers=student_headers)
+    check(hidden_join.status_code == 404, "Completed sessions cannot accept new join participation")
+
     print("\nALL MANAGEMENT API TESTS PASSED")
 
 temp_dir.cleanup()
