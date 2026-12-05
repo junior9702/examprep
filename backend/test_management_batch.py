@@ -1,6 +1,6 @@
 ﻿import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 temp_dir = tempfile.TemporaryDirectory()
@@ -615,7 +615,7 @@ with TestClient(app) as client:
         ))
         db.add(models.AttendanceRecord(
             class_id=class_id, student_id=student_record["id"],
-            attendance_date="2026-02-10", status="present", note="Term attendance",
+            attendance_date=date(2026, 2, 10), status="present", note="Term attendance",
             recorded_by=teacher_id
         ))
         db.commit()
