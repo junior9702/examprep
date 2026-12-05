@@ -2900,8 +2900,8 @@ def create_calendar_event(
         raise HTTPException(409, "Calendar events can only be created in an open term")
     if data.class_id:
         school_class = db.get(models.SchoolClass, data.class_id)
-        if not school_class or school_class.school_id != school.id:
-            raise HTTPException(422, "Selected class does not belong to this school")
+        if not school_class or school_class.school_id != school.id or school_class.academic_year != term.academic_year:
+            raise HTTPException(422, "Selected class must belong to this school and academic year")
     if bool(data.start_time) != bool(data.end_time):
         raise HTTPException(422, "Provide both start and end times, or leave both blank")
     if data.start_time and data.end_time and data.end_time <= data.start_time:
