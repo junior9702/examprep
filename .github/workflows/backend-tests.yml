@@ -2,7 +2,7 @@ name: Backend API tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/supabase-file-storage, feature/web-and-mobile-learning-workflows]
   push:
     branches: [main, feature/supabase-file-storage]
 
