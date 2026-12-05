@@ -240,10 +240,21 @@ def student_assignments(
     assignments = db.scalars(
         select(models.Assignment).order_by(models.Assignment.created_at.desc())
     ).all()
+    enrolled_class_ids = set(db.scalars(select(models.SchoolEnrollment.class_id).where(
+        models.SchoolEnrollment.student_id == student.id
+    )).all())
 
     result = []
 
     for assignment in assignments:
+        target_ids = set(db.scalars(select(models.AssignmentTarget.class_id).where(
+            models.AssignmentTarget.assignment_id == assignment.id
+        )).all())
+        if target_ids and not (target_ids & enrolled_class_ids):
+            continue
+        rubric = db.scalars(select(models.AssignmentRubricCriterion).where(
+            models.AssignmentRubricCriterion.assignment_id == assignment.id
+        ).order_by(models.AssignmentRubricCriterion.position)).all()
         submission = db.scalar(
             select(models.AssignmentSubmission).where(
                 models.AssignmentSubmission.assignment_id == assignment.id,
@@ -262,7 +273,10 @@ def student_assignments(
             "teacher": teacher.full_name if teacher else "Teacher",
             "submitted": submission is not None,
             "score": submission.score if submission else None,
-            "feedback": submission.feedback if submission else ""
+            "feedback": submission.feedback if submission else "",
+            "submitted_at": submission.submitted_at if submission else None,
+            "submitted_late": bool(submission and assignment.due_at and submission.submitted_at > assignment.due_at),
+            "rubric": [{"title": item.title, "description": item.description, "points": item.points} for item in rubric]
         })
 
     return result
