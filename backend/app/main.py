@@ -316,3 +316,7 @@ app.include_router(payments_router)
 
 from .storage import router as storage_router
 app.include_router(storage_router)
+
+
+from .communication import router as communication_router
+app.include_router(communication_router)
