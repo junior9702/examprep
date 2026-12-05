@@ -1,4 +1,5 @@
 
+from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
@@ -633,3 +634,117 @@ def assign_teacher(
     db.refresh(assignment)
     return {"id": assignment.id, "class_id": class_id,
             "teacher_id": teacher.id, "subject": subject}
+
+
+
+class AttendanceRecordCreate(BaseModel):
+    student_id: int
+    attendance_date: date
+    status: str = Field(pattern="^(present|absent|late|excused)$")
+    note: str = Field(default="", max_length=500)
+
+
+@router.post("/api/classes/{class_id}/attendance", status_code=201)
+def record_class_attendance(
+    class_id: int,
+    data: AttendanceRecordCreate,
+    db: Session = Depends(get_db),
+    actor: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    school_class = db.get(models.SchoolClass, class_id)
+    if not school_class:
+        raise HTTPException(404, "Class not found")
+
+    if actor.role == "teacher":
+        assigned = db.scalar(select(models.TeacherClassAssignment).where(
+            models.TeacherClassAssignment.class_id == class_id,
+            models.TeacherClassAssignment.teacher_id == actor.id
+        ))
+        if not assigned:
+            raise HTTPException(403, "You are not assigned to this class")
+
+    enrollment = db.scalar(select(models.SchoolEnrollment).where(
+        models.SchoolEnrollment.class_id == class_id,
+        models.SchoolEnrollment.student_id == data.student_id
+    ))
+    if not enrollment:
+        raise HTTPException(404, "Student is not enrolled in this class")
+
+    existing = db.scalar(select(models.AttendanceRecord).where(
+        models.AttendanceRecord.class_id == class_id,
+        models.AttendanceRecord.student_id == data.student_id,
+        models.AttendanceRecord.attendance_date == data.attendance_date
+    ))
+    if existing:
+        raise HTTPException(409, "Attendance has already been recorded for this student and date")
+
+    record = models.AttendanceRecord(
+        class_id=class_id, student_id=data.student_id,
+        attendance_date=data.attendance_date, status=data.status,
+        note=data.note.strip(), recorded_by=actor.id
+    )
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    return {"id": record.id, "class_id": class_id, "student_id": data.student_id,
+            "attendance_date": record.attendance_date, "status": record.status,
+            "note": record.note}
+
+
+@router.get("/api/classes/{class_id}/attendance")
+def list_class_attendance(
+    class_id: int,
+    attendance_date: date,
+    db: Session = Depends(get_db),
+    actor: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    if not db.get(models.SchoolClass, class_id):
+        raise HTTPException(404, "Class not found")
+    if actor.role == "teacher" and not db.scalar(select(models.TeacherClassAssignment).where(
+        models.TeacherClassAssignment.class_id == class_id,
+        models.TeacherClassAssignment.teacher_id == actor.id
+    )):
+        raise HTTPException(403, "You are not assigned to this class")
+
+    rows = db.execute(
+        select(models.AttendanceRecord, models.User)
+        .join(models.User, models.User.id == models.AttendanceRecord.student_id)
+        .where(models.AttendanceRecord.class_id == class_id,
+               models.AttendanceRecord.attendance_date == attendance_date)
+        .order_by(models.User.full_name)
+    ).all()
+    return [
+        {"id": record.id, "student_id": record.student_id,
+         "student_name": student.full_name, "attendance_date": record.attendance_date,
+         "status": record.status, "note": record.note}
+        for record, student in rows
+    ]
+
+
+@router.get("/api/parent/students/{student_id}/attendance")
+def parent_student_attendance(
+    student_id: int,
+    db: Session = Depends(get_db),
+    parent: models.User = Depends(require_roles("parent"))
+):
+    link = db.scalar(select(models.ParentStudentLink).where(
+        models.ParentStudentLink.parent_id == parent.id,
+        models.ParentStudentLink.student_id == student_id
+    ))
+    if not link:
+        raise HTTPException(404, "Linked student not found")
+
+    rows = db.execute(
+        select(models.AttendanceRecord, models.SchoolClass, models.School)
+        .join(models.SchoolClass, models.SchoolClass.id == models.AttendanceRecord.class_id)
+        .join(models.School, models.School.id == models.SchoolClass.school_id)
+        .where(models.AttendanceRecord.student_id == student_id)
+        .order_by(models.AttendanceRecord.attendance_date.desc())
+        .limit(60)
+    ).all()
+    return [
+        {"attendance_date": record.attendance_date, "status": record.status,
+         "note": record.note, "class_name": school_class.name,
+         "stream": school_class.stream, "school_name": school.name}
+        for record, school_class, school in rows
+    ]
