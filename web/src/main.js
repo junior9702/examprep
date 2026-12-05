@@ -72,14 +72,17 @@ async function refresh() {
         request("/api/student/dashboard"), request("/api/student/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/student/exams"), request("/api/student/live-sessions")
       ]);
       Object.assign(state, { stats, assignments, materials, practiceCourses, studentExams, studentLiveSessions });
+      state.myWellbeingReports = await request("/api/wellbeing/my-reports");
     } else if (role === "teacher") {
       const [stats, assignments, materials, courses, attendanceClasses, teacherLiveSessions] = await Promise.all([
         request("/api/teacher/dashboard"), request("/api/teacher/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/teacher/classes"), request("/api/teacher/live-sessions")
       ]);
       Object.assign(state, { stats, assignments, materials, practiceCourses: courses, attendanceClasses, teacherLiveSessions });
+      state.wellbeingCases = await request("/api/teacher/wellbeing/cases");
     } else if (role === "parent") {
       const [parentStudents, parentCommunicationOptions] = await Promise.all([request("/api/parent/students"), request("/api/parent/communication-options")]);
       Object.assign(state, { parentStudents, parentCommunicationOptions });
+      state.myWellbeingReports = await request("/api/wellbeing/my-reports");
     } else if (role === "administrator") {
       const [stats, users, courses, assignments, materials, schools, attendanceClasses, teacherLiveSessions] = await Promise.all([
         request("/api/admin/overview"), request("/api/admin/users"), request("/api/admin/courses"),
@@ -372,6 +375,8 @@ function render() {
     html = announcementsWorkspace();
   } else if (tab === "communication" && ["parent","teacher","administrator"].includes(user.role)) {
     html = communicationWorkspace();
+  } else if (tab === "wellbeing" && ["student","parent","teacher","administrator"].includes(user.role)) {
+    html = wellbeingWorkspace();
   } else if (tab === "timetable" && ["student","teacher","administrator","parent"].includes(user.role)) {
     html = timetableWorkspace();
   } else if (tab === "live-classroom" && ["student","teacher","administrator"].includes(user.role)) {
@@ -832,7 +837,7 @@ async function bindActions() {
   const startCommunication = document.querySelector("#communication-start-form");
   if (startCommunication) startCommunication.addEventListener("submit", async event => {
     event.preventDefault(); const d = new FormData(startCommunication); const [student_id,class_id,teacher_id] = String(d.get("assignment") || "").split(":").map(Number);
-    try { const row = await request("/api/communication/threads", {method:"POST", body:JSON.stringify({class_id,student_id,teacher_id,subject:d.get("subject"),message:d.get("message")})}); state.communicationThreads = await request("/api/communication/threads"); state.selectedCommunicationThread = row.id; state.communicationMessages = await request("/api/communication/threads/"+row.id+"/messages"); state.message = "Conversation started."; render(); } catch(error) { state.error = error.message; render(); }
+    try { const row = await request("/api/communication/threads", {method:"POST",body:JSON.stringify({class_id,student_id,teacher_id,subject:d.get("subject"),message:d.get("message")})}); state.communicationThreads = await request("/api/communication/threads"); state.selectedCommunicationThread = row.id; state.communicationMessages = await request("/api/communication/threads/"+row.id+"/messages"); state.message = "Conversation started."; render(); } catch(error) { state.error = error.message; render(); }
   });
   document.querySelectorAll("[data-open-communication]").forEach(button => button.addEventListener("click", async () => { try { state.selectedCommunicationThread = Number(button.dataset.openCommunication); state.communicationMessages = await request("/api/communication/threads/"+state.selectedCommunicationThread+"/messages"); state.communicationThreads = await request("/api/communication/threads"); render(); } catch(error) { state.error = error.message; render(); } }));
   const replyForm = document.querySelector("#communication-reply-form");
@@ -840,7 +845,8 @@ async function bindActions() {
   document.querySelectorAll("[data-toggle-communication]").forEach(button => button.addEventListener("click", async () => { try { await request("/api/admin/communication/threads/"+button.dataset.toggleCommunication+"/status?status="+button.dataset.status, {method:"PATCH"}); state.communicationThreads = await request("/api/communication/threads"); render(); } catch(error) { state.error = error.message; render(); } }));
   const wellbeingForm = document.querySelector("#wellbeing-report-form");
   if (wellbeingForm) wellbeingForm.addEventListener("submit", async event => { event.preventDefault(); const d = new FormData(wellbeingForm); try { await request("/api/wellbeing/reports", {method:"POST",body:JSON.stringify({student_id:d.get("student_id")?Number(d.get("student_id")):null,category:d.get("category"),urgency:d.get("urgency"),description:d.get("description")})}); state.myWellbeingReports = await request("/api/wellbeing/my-reports"); state.message = "Your confidential report was submitted."; render(); } catch(error) { state.error = error.message; render(); } });
-  document.querySelectorAll("[data-open-wellbeing]").forEach(button => button.addEventListener("click", async () => { try { state.selectedWellbeingCase = Number(button.dataset.openWellbeing); state.wellbeingDetail = await request("/api/wellbeing/cases/"+state.selectedWellbeingCase); render(); } catch(error) { state.error = error.message; render(); } }));\n  document.querySelectorAll("[data-clear-wellbeing]").forEach(button => button.addEventListener("click", () => { state.wellbeingDetail = null; render(); }));
+  document.querySelectorAll("[data-open-wellbeing]").forEach(button => button.addEventListener("click", async () => { try { state.selectedWellbeingCase = Number(button.dataset.openWellbeing); state.wellbeingDetail = await request("/api/wellbeing/cases/"+state.selectedWellbeingCase); render(); } catch(error) { state.error = error.message; render(); } }));
+  document.querySelectorAll("[data-clear-wellbeing]").forEach(button => button.addEventListener("click", () => { state.wellbeingDetail = null; render(); }));
   const wellbeingNoteForm = document.querySelector("#wellbeing-note-form");
   if (wellbeingNoteForm) wellbeingNoteForm.addEventListener("submit", async event => { event.preventDefault(); const note = new FormData(wellbeingNoteForm).get("note"); try { await request("/api/wellbeing/cases/"+state.selectedWellbeingCase+"/notes", {method:"POST",body:JSON.stringify({note})}); state.wellbeingDetail = await request("/api/wellbeing/cases/"+state.selectedWellbeingCase); state.message = "Restricted follow-up note saved."; render(); } catch(error) { state.error = error.message; render(); } });
   document.querySelectorAll("[data-update-wellbeing]").forEach(form => form.addEventListener("submit", async event => { event.preventDefault(); const d = new FormData(form); try { await request("/api/admin/wellbeing/cases/"+form.dataset.updateWellbeing, {method:"PATCH",body:JSON.stringify({status:d.get("status"),assigned_to:d.get("assigned_to")?Number(d.get("assigned_to")):null})}); state.wellbeingCases = await request("/api/admin/wellbeing/cases"); state.wellbeingDetail = await request("/api/wellbeing/cases/"+form.dataset.updateWellbeing); state.message = "Safeguarding case updated."; render(); } catch(error) { state.error = error.message; render(); } }));
