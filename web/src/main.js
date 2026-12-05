@@ -275,7 +275,8 @@ async function bindActions() {
       }) });
       if (user.role === "administrator") await request("/api/admin/lessons/" + created.id + "/publish", { method:"PATCH" });
       state.message = user.role === "administrator" ? "Lesson created and published." : "Lesson draft saved for administrator review.";
-      await refresh(); tab = "people"; render();
+      tab = user.role === "teacher" ? "teaching" : "people";
+      await refresh(); render();
     } catch (error) { state.error = error.message; render(); }
   }));
   document.querySelectorAll(".question-create-form").forEach((form) => form.addEventListener("submit", async (event) => {
