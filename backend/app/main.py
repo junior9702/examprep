@@ -116,11 +116,13 @@ def create_question(course_id: int, data: schemas.QuestionCreate, db: Session = 
 
 @app.get("/api/courses/{course_id}/questions")
 def list_questions(course_id: int, limit: int = 30, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    course = db.get(models.Course, course_id)
+    if not course or not course.is_published: raise HTTPException(404, "Course not found")
     rows = db.scalars(select(models.Question).where(models.Question.course_id == course_id, models.Question.is_published.is_(True)).limit(min(max(limit, 1), 100))).all()
     return [{"id": q.id, "prompt": q.prompt, "options": {"A": q.option_a, "B": q.option_b, "C": q.option_c, "D": q.option_d}, "difficulty": q.difficulty} for q in rows]
 
 @app.patch("/api/admin/questions/{question_id}/publish")
-def publish_question(question_id: int, db: Session = Depends(get_db), user: models.User = Depends(require_roles("administrator", "teacher"))):
+def publish_question(question_id: int, db: Session = Depends(get_db), user: models.User = Depends(require_roles("administrator"))):
     question = db.get(models.Question, question_id)
     if not question:
         raise HTTPException(404, "Question not found")
@@ -184,6 +186,35 @@ def submit_quiz(data: schemas.QuizSubmit, db: Session = Depends(get_db), user: m
         "total": total,
         "percentage": round(score * 100 / total, 1)
     }
+
+@app.get("/api/student/courses/{course_id}/progress")
+def student_course_progress(course_id: int, db: Session = Depends(get_db), user: models.User = Depends(require_roles("student"))):
+    course = db.get(models.Course, course_id)
+    if not course or not course.is_published:
+        raise HTTPException(404, "Course not found")
+    lesson_ids = db.scalars(
+        select(models.LessonProgress.lesson_id)
+        .join(models.Lesson, models.Lesson.id == models.LessonProgress.lesson_id)
+        .where(
+            models.LessonProgress.student_id == user.id,
+            models.LessonProgress.completed.is_(True),
+            models.Lesson.course_id == course_id,
+            models.Lesson.is_published.is_(True),
+        )
+    ).all()
+    return {"completed_lesson_ids": lesson_ids}
+
+@app.patch("/api/admin/lessons/{lesson_id}/publish")
+def publish_lesson(lesson_id: int, db: Session = Depends(get_db), user: models.User = Depends(require_roles("administrator"))):
+    lesson = db.get(models.Lesson, lesson_id)
+    if not lesson:
+        raise HTTPException(404, "Lesson not found")
+    course = db.get(models.Course, lesson.course_id)
+    if not course or not course.is_published:
+        raise HTTPException(400, "Publish the course before publishing its lessons")
+    lesson.is_published = True
+    db.commit()
+    return {"lesson_id": lesson.id, "published": True}
 
 @app.put("/api/progress/lessons/{lesson_id}")
 def update_progress(lesson_id: int, data: schemas.ProgressUpdate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("student"))):
