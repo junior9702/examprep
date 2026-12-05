@@ -96,7 +96,7 @@ def publish_course(course_id: int, db: Session = Depends(get_db), user: models.U
     course.is_published = True; db.commit(); return {"published": True}
 
 @app.post("/api/admin/courses/{course_id}/lessons", response_model=schemas.LessonOut, status_code=201)
-def create_lesson(course_id: int, data: schemas.LessonCreate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("administrator", "teacher"))):
+def create_lesson(course_id: int, data: schemas.LessonCreate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("administrator"))):
     course = db.get(models.Course, course_id)
     if not course: raise HTTPException(404, "Course not found")
     if data.lesson_type not in {"notes", "video", "document"}: raise HTTPException(400, "lesson_type must be notes, video or document")
@@ -110,7 +110,7 @@ def list_lessons(course_id: int, db: Session = Depends(get_db), user: models.Use
     return db.scalars(select(models.Lesson).where(models.Lesson.course_id == course_id, models.Lesson.is_published.is_(True)).order_by(models.Lesson.position)).all()
 
 @app.post("/api/admin/courses/{course_id}/questions", status_code=201)
-def create_question(course_id: int, data: schemas.QuestionCreate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("administrator", "teacher"))):
+def create_question(course_id: int, data: schemas.QuestionCreate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("administrator"))):
     if not db.get(models.Course, course_id): raise HTTPException(404, "Course not found")
     q = models.Question(course_id=course_id, **data.model_dump()); db.add(q); db.commit(); db.refresh(q); return {"id": q.id}
 
@@ -218,7 +218,12 @@ def publish_lesson(lesson_id: int, db: Session = Depends(get_db), user: models.U
 
 @app.put("/api/progress/lessons/{lesson_id}")
 def update_progress(lesson_id: int, data: schemas.ProgressUpdate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("student"))):
-    if not db.get(models.Lesson, lesson_id): raise HTTPException(404, "Lesson not found")
+    lesson = db.get(models.Lesson, lesson_id)
+    if not lesson or not lesson.is_published:
+        raise HTTPException(404, "Lesson not found")
+    course = db.get(models.Course, lesson.course_id)
+    if not course or not course.is_published:
+        raise HTTPException(404, "Lesson not found")
     row = db.scalar(select(models.LessonProgress).where(models.LessonProgress.student_id == user.id, models.LessonProgress.lesson_id == lesson_id))
     if row: row.completed = data.completed
     else: db.add(models.LessonProgress(student_id=user.id, lesson_id=lesson_id, completed=data.completed))
