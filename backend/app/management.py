@@ -851,14 +851,22 @@ def class_performance_report(
     students = [db.get(models.User, student_id) for student_id in student_ids]
     students = [item for item in students if item and item.is_active]
 
+    class_subjects = [
+        subject for subject in db.scalars(
+            select(models.TeacherClassAssignment.subject).where(
+                models.TeacherClassAssignment.class_id == class_id
+            ).distinct()
+        ).all() if subject
+    ]
+    class_courses = db.scalars(
+        select(models.Course).where(models.Course.subject.in_(class_subjects))
+    ).all() if class_subjects else []
+    course_ids = [item.id for item in class_courses]
     attempts = db.scalars(select(models.QuizAttempt).where(
-        models.QuizAttempt.student_id.in_(student_ids)
-    ).order_by(models.QuizAttempt.completed_at.desc())).all() if student_ids else []
-
-    course_ids = list({item.course_id for item in attempts})
-    courses = {item.id: item for item in db.scalars(
-        select(models.Course).where(models.Course.id.in_(course_ids))
-    ).all()} if course_ids else {}
+        models.QuizAttempt.student_id.in_(student_ids),
+        models.QuizAttempt.course_id.in_(course_ids)
+    ).order_by(models.QuizAttempt.completed_at.desc())).all() if student_ids and course_ids else []
+    courses = {item.id: item for item in class_courses}
 
     subject_scores = {}
     student_scores = {student.id: [] for student in students}
