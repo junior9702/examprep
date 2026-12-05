@@ -1036,6 +1036,14 @@ def student_report_card(
               for status in ("present", "late", "absent", "excused")}
     attended = counts["present"] + counts["late"]
     school = db.get(models.School, school_class.school_id)
+    grading_bands = db.scalars(select(models.SchoolGradingBand).where(
+        models.SchoolGradingBand.school_id == school_class.school_id
+    ).order_by(models.SchoolGradingBand.min_score.desc())).all()
+    for row in subject_rows:
+        score = round(row["average_percentage"]) if row["average_percentage"] is not None else None
+        matched = next((band for band in grading_bands if score is not None and band.min_score <= score <= band.max_score), None)
+        row["grade"] = matched.label if matched else None
+        row["grade_point"] = matched.grade_point if matched else None
     teacher_names = sorted({
         user.full_name for assignment in assignments
         if (user := db.get(models.User, assignment.teacher_id))
@@ -1064,6 +1072,59 @@ def student_report_card(
             "attendance": counts
         }
     }
+
+
+class GradingBandItem(BaseModel):
+    label: str = Field(min_length=1, max_length=20)
+    min_score: int = Field(ge=0, le=100)
+    max_score: int = Field(ge=0, le=100)
+    grade_point: float | None = Field(default=None, ge=0, le=4)
+
+
+class GradingScaleUpdate(BaseModel):
+    bands: list[GradingBandItem] = Field(min_length=2, max_length=20)
+
+
+@router.get("/api/admin/schools/{school_id}/grading-scale")
+def get_school_grading_scale(
+    school_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    if not db.get(models.School, school_id):
+        raise HTTPException(404, "School not found")
+    bands = db.scalars(select(models.SchoolGradingBand).where(
+        models.SchoolGradingBand.school_id == school_id
+    ).order_by(models.SchoolGradingBand.min_score.desc())).all()
+    return {"school_id": school_id, "bands": [
+        {"label": band.label, "min_score": band.min_score, "max_score": band.max_score,
+         "grade_point": band.grade_point} for band in bands
+    ]}
+
+
+@router.put("/api/admin/schools/{school_id}/grading-scale")
+def update_school_grading_scale(
+    school_id: int, data: GradingScaleUpdate, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    if not db.get(models.School, school_id):
+        raise HTTPException(404, "School not found")
+    ordered = sorted(data.bands, key=lambda band: band.min_score)
+    if ordered[0].min_score != 0 or ordered[-1].max_score != 100:
+        raise HTTPException(422, "Grading bands must cover every score from 0 to 100")
+    for index, band in enumerate(ordered):
+        if band.max_score < band.min_score:
+            raise HTTPException(422, "Each grading band maximum must be at least its minimum")
+        if index and band.min_score != ordered[index - 1].max_score + 1:
+            raise HTTPException(422, "Grading bands must not overlap or leave gaps")
+    db.query(models.SchoolGradingBand).filter(
+        models.SchoolGradingBand.school_id == school_id
+    ).delete(synchronize_session=False)
+    db.add_all([models.SchoolGradingBand(
+        school_id=school_id, label=band.label.strip(), min_score=band.min_score,
+        max_score=band.max_score, grade_point=band.grade_point
+    ) for band in ordered])
+    db.commit()
+    return {"school_id": school_id, "bands": [band.model_dump() for band in ordered]}
 
 
 class ReportCardCommentUpdate(BaseModel):
