@@ -145,3 +145,17 @@
   .report-card-print th,.report-card-print td { border:1px solid #cbd5da; padding:7px; text-align:left; font-size:10px; }
   .report-card-stats > div { break-inside:avoid; }
 }
+
+
+.communication-layout{display:grid;grid-template-columns:minmax(240px,0.8fr) minmax(320px,1.4fr);gap:16px;align-items:start;margin-top:16px}
+.communication-thread{display:flex;width:100%;flex-direction:column;gap:5px;text-align:left;padding:12px;border:1px solid var(--border,#e5e7eb);border-radius:12px;background:transparent;color:inherit;margin:8px 0;cursor:pointer}
+.communication-thread.active{border-color:var(--accent,#3157d5);background:rgba(49,87,213,.06)}
+.communication-thread small,.communication-thread span{color:var(--muted,#6b7280);font-size:12px}
+.communication-thread em{font-size:11px;color:#2456c5;font-style:normal;font-weight:700}
+.message-list{display:flex;flex-direction:column;gap:10px;max-height:440px;overflow:auto;padding:12px 0}
+.message-bubble{max-width:88%;align-self:flex-start;padding:12px;border-radius:14px;background:var(--surface-muted,#f2f4f7);overflow-wrap:anywhere}
+.message-bubble.mine{align-self:flex-end;background:rgba(49,87,213,.1)}
+.message-bubble p{margin:7px 0;white-space:pre-wrap}
+.message-bubble small{font-size:11px;color:var(--muted,#6b7280)}
+#communication-reply-form{border-top:1px solid var(--border,#e5e7eb);padding-top:12px}
+@media(max-width:760px){.communication-layout{grid-template-columns:1fr}.message-list{max-height:360px}}
