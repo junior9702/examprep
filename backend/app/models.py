@@ -507,3 +507,31 @@ class SafeguardingReferral(Base):
     destination: Mapped[str] = mapped_column(String(180))
     reason: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+class CompetencyOutcome(Base):
+    __tablename__ = "competency_outcomes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    class_level: Mapped[str] = mapped_column(String(80), index=True)
+    learning_area: Mapped[str] = mapped_column(String(120), index=True)
+    strand: Mapped[str] = mapped_column(String(160), default="")
+    sub_strand: Mapped[str] = mapped_column(String(160), default="")
+    outcome: Mapped[str] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("school_id", "class_level", "learning_area", "strand", "sub_strand", "outcome"),)
+
+
+class CompetencyAssessment(Base):
+    __tablename__ = "competency_assessments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    outcome_id: Mapped[int] = mapped_column(ForeignKey("competency_outcomes.id"), index=True)
+    class_id: Mapped[int] = mapped_column(ForeignKey("school_classes.id"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    teacher_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    achievement_level: Mapped[str] = mapped_column(String(24), index=True)
+    evidence: Mapped[str] = mapped_column(Text)
+    assessed_on: Mapped[date] = mapped_column(Date, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
