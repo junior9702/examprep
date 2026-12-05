@@ -2365,3 +2365,137 @@ def record_live_session_join(
         db.commit()
         db.refresh(record)
     return {"session_id": session_id, "joined": True, "joined_at": record.joined_at}
+
+
+class AnnouncementCreate(BaseModel):
+    school_id: int | None = None
+    class_id: int | None = None
+    title: str = Field(min_length=3, max_length=180)
+    body: str = Field(min_length=1, max_length=10000)
+
+
+def announcement_visible_query(user, db):
+    query = select(models.SchoolAnnouncement)
+    if user.role == "administrator":
+        return query
+    if user.role == "teacher":
+        class_ids = select(models.TeacherClassAssignment.class_id).where(
+            models.TeacherClassAssignment.teacher_id == user.id
+        )
+        school_ids = select(models.SchoolClass.school_id).where(models.SchoolClass.id.in_(class_ids))
+        return query.where(
+            models.SchoolAnnouncement.school_id.in_(school_ids),
+            (models.SchoolAnnouncement.class_id.is_(None) |
+             models.SchoolAnnouncement.class_id.in_(class_ids))
+        )
+    if user.role == "student":
+        class_ids = select(models.SchoolEnrollment.class_id).where(
+            models.SchoolEnrollment.student_id == user.id
+        )
+        school_ids = select(models.SchoolClass.school_id).where(models.SchoolClass.id.in_(class_ids))
+        return query.where(
+            models.SchoolAnnouncement.school_id.in_(school_ids),
+            (models.SchoolAnnouncement.class_id.is_(None) |
+             models.SchoolAnnouncement.class_id.in_(class_ids))
+        )
+    if user.role == "parent":
+        student_ids = select(models.ParentStudentLink.student_id).where(
+            models.ParentStudentLink.parent_id == user.id
+        )
+        class_ids = select(models.SchoolEnrollment.class_id).where(
+            models.SchoolEnrollment.student_id.in_(student_ids)
+        )
+        school_ids = select(models.SchoolClass.school_id).where(models.SchoolClass.id.in_(class_ids))
+        return query.where(
+            models.SchoolAnnouncement.school_id.in_(school_ids),
+            (models.SchoolAnnouncement.class_id.is_(None) |
+             models.SchoolAnnouncement.class_id.in_(class_ids))
+        )
+    raise HTTPException(403, "Announcements are not available for this role")
+
+
+def announcement_data(item, db, user):
+    school = db.get(models.School, item.school_id)
+    school_class = db.get(models.SchoolClass, item.class_id) if item.class_id else None
+    author = db.get(models.User, item.author_id)
+    read = db.scalar(select(models.AnnouncementRead.id).where(
+        models.AnnouncementRead.announcement_id == item.id,
+        models.AnnouncementRead.user_id == user.id
+    ))
+    return {
+        "id": item.id, "school_id": item.school_id,
+        "school_name": school.name if school else "",
+        "class_id": item.class_id,
+        "class_name": (school_class.name + (" " + school_class.stream if school_class.stream else "")) if school_class else None,
+        "title": item.title, "body": item.body, "author_id": item.author_id,
+        "author_name": author.full_name if author else "School staff",
+        "published_at": item.published_at, "is_read": bool(read)
+    }
+
+
+@router.post("/api/announcements", status_code=201)
+def create_announcement(
+    data: AnnouncementCreate, db: Session = Depends(get_db),
+    author: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    school_class = db.get(models.SchoolClass, data.class_id) if data.class_id else None
+    if author.role == "teacher":
+        if not school_class:
+            raise HTTPException(422, "Teachers must target one of their assigned classes")
+        assigned = db.scalar(select(models.TeacherClassAssignment.id).where(
+            models.TeacherClassAssignment.class_id == school_class.id,
+            models.TeacherClassAssignment.teacher_id == author.id
+        ))
+        if not assigned:
+            raise HTTPException(403, "You can only announce to classes you teach")
+        school_id = school_class.school_id
+    else:
+        school_id = data.school_id
+        if not school_id:
+            raise HTTPException(422, "school_id is required for administrators")
+        school = db.get(models.School, school_id)
+        if not school or not school.is_active:
+            raise HTTPException(404, "Active school not found")
+        if data.class_id and (not school_class or school_class.school_id != school_id):
+            raise HTTPException(422, "The selected class must belong to the selected school")
+    item = models.SchoolAnnouncement(
+        school_id=school_id, class_id=school_class.id if school_class else None,
+        author_id=author.id, title=data.title.strip(), body=data.body.strip()
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return announcement_data(item, db, author)
+
+
+@router.get("/api/announcements")
+def list_announcements(
+    db: Session = Depends(get_db),
+    user: models.User = Depends(require_roles("administrator", "teacher", "student", "parent"))
+):
+    rows = db.scalars(announcement_visible_query(user, db).order_by(
+        models.SchoolAnnouncement.published_at.desc()
+    ).limit(200)).all()
+    return [announcement_data(item, db, user) for item in rows]
+
+
+@router.post("/api/announcements/{announcement_id}/read")
+def mark_announcement_read(
+    announcement_id: int, db: Session = Depends(get_db),
+    user: models.User = Depends(require_roles("administrator", "teacher", "student", "parent"))
+):
+    item = db.scalar(announcement_visible_query(user, db).where(
+        models.SchoolAnnouncement.id == announcement_id
+    ))
+    if not item:
+        raise HTTPException(404, "Announcement not found")
+    receipt = db.scalar(select(models.AnnouncementRead).where(
+        models.AnnouncementRead.announcement_id == announcement_id,
+        models.AnnouncementRead.user_id == user.id
+    ))
+    if not receipt:
+        receipt = models.AnnouncementRead(announcement_id=announcement_id, user_id=user.id)
+        db.add(receipt)
+        db.commit()
+        db.refresh(receipt)
+    return {"announcement_id": announcement_id, "is_read": True, "read_at": receipt.read_at}
