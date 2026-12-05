@@ -50,8 +50,17 @@ class QuizSubmit(BaseModel):
 class ProgressUpdate(BaseModel):
     completed: bool
 
+class AssignmentRubricItem(BaseModel):
+    title: str = Field(min_length=2, max_length=160)
+    description: str = Field(default="", max_length=2000)
+    points: int = Field(ge=1, le=100)
+
 class AssignmentCreate(BaseModel):
-    title: str; instructions: str = ""; due_at: datetime | None = None
+    title: str = Field(min_length=2, max_length=200)
+    instructions: str = Field(default="", max_length=10000)
+    due_at: datetime | None = None
+    class_ids: list[int] = Field(default_factory=list, max_length=100)
+    rubric: list[AssignmentRubricItem] = Field(default_factory=list, max_length=20)
 
 class SubmissionCreate(BaseModel):
     response: str
