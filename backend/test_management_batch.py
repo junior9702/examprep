@@ -294,6 +294,13 @@ with TestClient(app) as client:
     )
     check(link.status_code == 200, "Administrator links parent and student")
 
+    linked_students = client.get("/api/parent/students", headers=parent_headers)
+    check(
+        linked_students.status_code == 200
+        and [item["id"] for item in linked_students.json()] == [student_record["id"]],
+        "Parent can list only linked student accounts"
+    )
+
     performance = client.get(
         f"/api/parent/students/{student_record['id']}/performance",
         headers=parent_headers
