@@ -297,23 +297,6 @@ async function bindActions() {
     } catch (error) { state.error = error.message; render(); }
   }));
 
-    event.preventDefault();
-    const data = new FormData(form);
-    const courseId = Number(form.dataset.courseQuestion);
-    const payload = {
-      prompt:data.get("prompt"), option_a:data.get("option_a"), option_b:data.get("option_b"),
-      option_c:data.get("option_c"), option_d:data.get("option_d"), answer:data.get("answer"),
-      difficulty:data.get("difficulty"), explanation:data.get("explanation") || ""
-    };
-    const button = form.querySelector("button");
-    button.disabled = true; button.textContent = "Publishing question...";
-    try {
-      const created = await request("/api/admin/courses/" + courseId + "/questions", { method:"POST", body:JSON.stringify(payload) });
-      await request("/api/admin/questions/" + created.id + "/publish", { method:"PATCH" });
-      state.message = "Question added and published.";
-      render();
-    } catch (error) { state.error = error.message; render(); }
-  }));
   const courseForm = document.querySelector("#course-form");
   if (courseForm) courseForm.addEventListener("submit", async (event) => {
     event.preventDefault(); const data = new FormData(courseForm);
