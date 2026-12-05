@@ -2631,6 +2631,25 @@ def update_timetable_status(
     term = db.get(models.AcademicTerm, item.term_id)
     if not term or term.status != "open":
         raise HTTPException(409, "Only open-term timetable entries can be changed")
+    if data.status == "published":
+        conflicts = db.scalars(select(models.TimetableEntry).where(
+            models.TimetableEntry.term_id == item.term_id,
+            models.TimetableEntry.weekday == item.weekday,
+            models.TimetableEntry.id != item.id,
+            models.TimetableEntry.status != "cancelled",
+            models.TimetableEntry.start_time < item.end_time,
+            models.TimetableEntry.end_time > item.start_time
+        )).all()
+        for existing in conflicts:
+            if existing.class_id == item.class_id:
+                raise HTTPException(409, "Class timetable clash: this class already has a lesson during that time")
+            if existing.teacher_id == item.teacher_id:
+                raise HTTPException(409, "Teacher timetable clash: this teacher is already scheduled")
+            if item.room.strip() and existing.room.strip().casefold() == item.room.strip().casefold():
+                existing_class = db.get(models.SchoolClass, existing.class_id)
+                item_class = db.get(models.SchoolClass, item.class_id)
+                if existing_class and item_class and existing_class.school_id == item_class.school_id:
+                    raise HTTPException(409, "Room timetable clash: this room is already booked")
     item.status = data.status
     db.commit()
     db.refresh(item)
