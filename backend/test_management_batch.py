@@ -434,6 +434,22 @@ with TestClient(app) as client:
         json={"teacher_id": teacher_id, "subject": "Mathematics"}
     )
     check(teacher_assignment.status_code == 201, "Administrator assigns a teacher to a class subject")
+    targeted_assignment = client.post(
+        "/api/teacher/assignments", headers=teacher_headers,
+        json={"title":"Form 1 Mathematics task","instructions":"Complete all questions.",
+              "due_at":"2026-12-22T15:00:00Z","class_ids":[class_id],
+              "rubric":[{"title":"Working","points":50},{"title":"Accuracy","points":50}]}
+    )
+    check(targeted_assignment.status_code == 201,
+          "Teacher creates an assignment for a class they are assigned to")
+    targeted_id = targeted_assignment.json()["id"]
+    student_targeted = client.get("/api/student/assignments",headers=student_headers)
+    check(any(item["id"]==targeted_id for item in student_targeted.json()),
+          "Enrolled student sees assignments targeted to their class")
+    teacher_assignment_list = client.get("/api/teacher/assignments",headers=teacher_headers)
+    targeted_meta = next(item for item in teacher_assignment_list.json() if item["id"]==targeted_id)
+    check(targeted_meta["class_ids"]==[class_id] and targeted_meta["rubric_total"]==100,
+          "Teacher assignment workspace receives target classes and rubric criteria")
 
     exam_create = client.post(
         f"/api/admin/classes/{class_id}/exams", headers=admin_headers,
