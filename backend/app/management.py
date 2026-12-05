@@ -443,6 +443,11 @@ def parent_student_performance(
             models.LessonProgress.completed.is_(True)
         )
     ) or 0
+    available_lessons = db.scalar(
+        select(func.count()).select_from(models.Lesson)
+        .join(models.Course, models.Course.id == models.Lesson.course_id)
+        .where(models.Course.is_published.is_(True), models.Lesson.is_published.is_(True))
+    ) or 0
 
     total_questions = sum(item.total for item in attempts)
     total_score = sum(item.score for item in attempts)
@@ -450,6 +455,8 @@ def parent_student_performance(
     return {
         "student": user_data(student),
         "completed_lessons": completed,
+        "available_lessons": available_lessons,
+        "lesson_completion_percentage": round(completed * 100 / available_lessons, 1) if available_lessons else 0,
         "quiz_attempts": len(attempts),
         "average_percentage": round(
             total_score * 100 / total_questions, 1
