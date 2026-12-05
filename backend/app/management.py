@@ -949,3 +949,99 @@ def class_performance_report(
             row["rank"] is None, row["rank"] or 10**9, row["student_name"].lower()
         ))
     }
+
+@router.get("/api/classes/{class_id}/students/{student_id}/report-card")
+def student_report_card(
+    class_id: int,
+    student_id: int,
+    db: Session = Depends(get_db),
+    viewer: models.User = Depends(require_roles("teacher", "administrator", "parent"))
+):
+    """Return a printable report card for an enrolled learner with role-scoped access."""
+    school_class = db.get(models.SchoolClass, class_id)
+    student = db.get(models.User, student_id)
+    if not school_class or not student or student.role != "student" or not student.is_active:
+        raise HTTPException(404, "Student or class not found")
+
+    enrolled = db.scalar(select(models.SchoolEnrollment).where(
+        models.SchoolEnrollment.class_id == class_id,
+        models.SchoolEnrollment.student_id == student_id
+    ))
+    if not enrolled:
+        raise HTTPException(404, "Student is not enrolled in this class")
+
+    if viewer.role == "teacher":
+        assigned = db.scalar(select(models.TeacherClassAssignment.id).where(
+            models.TeacherClassAssignment.class_id == class_id,
+            models.TeacherClassAssignment.teacher_id == viewer.id
+        ))
+        if not assigned:
+            raise HTTPException(403, "You are not assigned to this class")
+    elif viewer.role == "parent":
+        linked = db.scalar(select(models.ParentStudentLink.id).where(
+            models.ParentStudentLink.parent_id == viewer.id,
+            models.ParentStudentLink.student_id == student_id
+        ))
+        if not linked:
+            raise HTTPException(404, "Linked student not found")
+
+    assignments = db.scalars(select(models.TeacherClassAssignment).where(
+        models.TeacherClassAssignment.class_id == class_id
+    )).all()
+    subject_names = sorted({item.subject for item in assignments if item.subject})
+    courses = db.scalars(select(models.Course).where(
+        models.Course.subject.in_(subject_names)
+    )).all() if subject_names else []
+    course_map = {item.id: item for item in courses}
+    course_ids = list(course_map)
+    attempts = db.scalars(select(models.QuizAttempt).where(
+        models.QuizAttempt.student_id == student_id,
+        models.QuizAttempt.course_id.in_(course_ids)
+    ).order_by(models.QuizAttempt.completed_at.desc())).all() if course_ids else []
+
+    subject_rows = []
+    total_score = 0
+    total_questions = 0
+    for subject in subject_names:
+        matching = [item for item in attempts if course_map[item.course_id].subject == subject and item.total > 0]
+        questions = sum(item.total for item in matching)
+        score = sum(item.score for item in matching)
+        total_score += score
+        total_questions += questions
+        subject_rows.append({
+            "subject": subject,
+            "attempts": len(matching),
+            "score": score,
+            "total": questions,
+            "average_percentage": round(score * 100 / questions, 1) if questions else None
+        })
+
+    records = db.scalars(select(models.AttendanceRecord).where(
+        models.AttendanceRecord.class_id == class_id,
+        models.AttendanceRecord.student_id == student_id
+    ).order_by(models.AttendanceRecord.attendance_date.desc())).all()
+    counts = {status: sum(1 for item in records if item.status == status)
+              for status in ("present", "late", "absent", "excused")}
+    attended = counts["present"] + counts["late"]
+    school = db.get(models.School, school_class.school_id)
+    teacher_names = sorted({
+        user.full_name for assignment in assignments
+        if (user := db.get(models.User, assignment.teacher_id))
+    })
+
+    return {
+        "student": {"id": student.id, "name": student.full_name},
+        "school": {"name": school.name if school else "School"},
+        "class": {"name": school_class.name, "level": school_class.level,
+                  "stream": school_class.stream, "academic_year": school_class.academic_year},
+        "issued_at": date.today().isoformat(),
+        "teachers": teacher_names,
+        "subjects": subject_rows,
+        "summary": {
+            "quiz_attempts": sum(item["attempts"] for item in subject_rows),
+            "average_percentage": round(total_score * 100 / total_questions, 1) if total_questions else None,
+            "attendance_sessions": len(records),
+            "attendance_percentage": round(attended * 100 / len(records), 1) if records else None,
+            "attendance": counts
+        }
+    }
