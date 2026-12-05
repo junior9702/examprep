@@ -329,6 +329,7 @@ function parentWorkspace() {
       '<div class="progress-track"><span style="width:' + Math.min(100, Math.max(0, lessonRate)) + '%"></span></div>' +
       '<h4>Recent quiz attempts</h4>' +
       (report.recent_attempts.length ? report.recent_attempts.map(item => '<div class="review-row"><div><b>' + esc(item.percentage) + '% score</b><small>' + esc(item.score) + ' / ' + esc(item.total) + ' questions · ' + esc(item.completed_at ? new Date(item.completed_at).toLocaleString() : '') + '</small></div></div>').join('') : '<p class="muted">No quiz attempts yet.</p>') +
+      '<h4>Assignments and homework</h4>' + ((state.parentAssignments||[]).length ? state.parentAssignments.map(item=>'<div class="review-row"><div><b>'+esc(item.title)+'</b><small>'+(item.submitted?(item.submitted_late?'Submitted late':'Submitted'):'Not submitted')+' · '+(item.due_at?'Due '+esc(new Date(item.due_at).toLocaleDateString()):'No deadline')+' · Score '+esc(item.score??'Pending')+(item.feedback?' · '+esc(item.feedback):'')+'</small></div></div>').join('') : '<p class="muted">No assignments available for this learner.</p>') +
       '<h4>Approved report cards</h4>' + ((state.parentReportCards || []).length ? state.parentReportCards.map(item => '<div class="review-row"><div><b>' + esc(item.academic_year) + ' report card</b><small>Approved ' + esc(item.approved_at ? new Date(item.approved_at).toLocaleDateString() : '') + '</small></div><button class="secondary" data-parent-report-card="' + item.id + '">View / print</button></div>').join('') : '<p class="muted">No approved report cards have been released yet.</p>') +
       '<h4>Approved term report cards</h4>' + ((state.parentTermReportCards || []).length ? state.parentTermReportCards.map(item => '<div class="review-row"><div><b>' + esc(item.term_name) + ' · ' + esc(item.academic_year) + '</b><small>Approved ' + esc(item.approved_at ? new Date(item.approved_at).toLocaleDateString() : '') + '</small></div><button class="secondary" data-parent-term-card="' + item.id + '">View / print</button></div>').join('') : '<p class="muted">No approved term report cards have been released yet.</p>') +
             '<h4>Published examination results</h4>' + ((state.parentExams || []).length ? state.parentExams.map(item => '<div class="review-row"><div><b>' + esc(item.title) + '</b><small>' + esc(item.exam_type) + ' · ' + esc(item.class_name) + ' · ' + esc(item.academic_year) + '</small></div><button class="secondary" data-parent-exam-result="' + item.id + '">View result slip</button></div>').join('') : '<p class="muted">No published examination results are available yet.</p>') +
@@ -528,14 +529,15 @@ async function bindActions() {
   document.querySelectorAll("[data-parent-student]").forEach(button => button.addEventListener("click", async () => {
     try {
       state.parentStudentId = Number(button.dataset.parentStudent);
-      const [performance, attendance, reportCards, termReportCards, parentExams] = await Promise.all([
+      const [performance, attendance, reportCards, termReportCards, parentExams, parentAssignments] = await Promise.all([
         request("/api/parent/students/" + state.parentStudentId + "/performance"),
         request("/api/parent/students/" + state.parentStudentId + "/attendance"),
         request("/api/parent/students/" + state.parentStudentId + "/report-cards"),
         request("/api/parent/students/" + state.parentStudentId + "/term-report-cards"),
-        request("/api/parent/students/" + state.parentStudentId + "/exams")
+        request("/api/parent/students/" + state.parentStudentId + "/exams"),
+        request("/api/parent/students/" + state.parentStudentId + "/assignments")
       ]);
-      state.parentPerformance = performance; state.parentAttendance = attendance; state.parentReportCards = reportCards; state.parentTermReportCards = termReportCards; state.parentExams = parentExams; state.parentExamResult = null;
+      state.parentPerformance = performance; state.parentAttendance = attendance; state.parentReportCards = reportCards; state.parentTermReportCards = termReportCards; state.parentExams = parentExams; state.parentAssignments=parentAssignments; state.parentExamResult = null;
       tab = "parent"; render();
     } catch (error) { state.error = error.message; render(); }
   }));
@@ -938,8 +940,18 @@ async function bindActions() {
   const assignmentForm = document.querySelector("#assignment-form");
   if (assignmentForm) assignmentForm.addEventListener("submit", async (event) => {
     event.preventDefault(); const form = new FormData(assignmentForm);
-    try { await request("/api/teacher/assignments", { method:"POST", body:JSON.stringify({ title:form.get("title"), instructions:form.get("instructions") || "" }) }); state.message="Assignment created."; await refresh(); }
-    catch(error) { state.error=error.message; render(); }
+    try {
+      const rubric=String(form.get("rubric")||"").split("\\n").map(line=>line.trim()).filter(Boolean).map(line=>{
+        const parts=line.split("|").map(x=>x.trim());
+        if(parts.length<2 || !Number.isFinite(Number(parts[1]))) throw new Error("Each rubric line must use: title | points | description");
+        return {title:parts[0],points:Number(parts[1]),description:parts.slice(2).join(" | ")};
+      });
+      const due=form.get("due_at");
+      const classSelect=assignmentForm.querySelector('[name="class_ids"]');
+      const class_ids=Array.from(classSelect.selectedOptions).map(x=>Number(x.value));
+      await request("/api/teacher/assignments", { method:"POST", body:JSON.stringify({ title:form.get("title"), instructions:form.get("instructions") || "", due_at:due?new Date(due).toISOString():null, class_ids, rubric }) });
+      state.message="Assignment created and assigned."; await refresh();
+    } catch(error) { state.error=error.message; render(); }
   });
   document.querySelectorAll(".submit-form").forEach((form) => form.addEventListener("submit", async (event) => {
     event.preventDefault(); const data = new FormData(form); const id = form.dataset.assignment;
