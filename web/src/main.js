@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], teacherLiveSessions: [], studentLiveSessions: [], parentLiveSessions: [], quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -68,15 +68,15 @@ async function refresh() {
   try {
     const role = user.role;
     if (role === "student") {
-      const [stats, assignments, materials, practiceCourses, studentExams] = await Promise.all([
-        request("/api/student/dashboard"), request("/api/student/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/student/exams")
+      const [stats, assignments, materials, practiceCourses, studentExams, studentLiveSessions] = await Promise.all([
+        request("/api/student/dashboard"), request("/api/student/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/student/exams"), request("/api/student/live-sessions")
       ]);
-      Object.assign(state, { stats, assignments, materials, practiceCourses, studentExams });
+      Object.assign(state, { stats, assignments, materials, practiceCourses, studentExams, studentLiveSessions });
     } else if (role === "teacher") {
-      const [stats, assignments, materials, courses, attendanceClasses] = await Promise.all([
-        request("/api/teacher/dashboard"), request("/api/teacher/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/teacher/classes")
+      const [stats, assignments, materials, courses, attendanceClasses, teacherLiveSessions] = await Promise.all([
+        request("/api/teacher/dashboard"), request("/api/teacher/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/teacher/classes"), request("/api/teacher/live-sessions")
       ]);
-      Object.assign(state, { stats, assignments, materials, practiceCourses: courses, attendanceClasses });
+      Object.assign(state, { stats, assignments, materials, practiceCourses: courses, attendanceClasses, teacherLiveSessions });
     } else if (role === "parent") {
       const parentStudents = await request("/api/parent/students");
       Object.assign(state, { parentStudents });
@@ -104,11 +104,11 @@ async function refresh() {
 
 function shell(content) {
   const nav = [["dashboard","Overview"]];
-  if (user.role === "student") nav.push(["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"]);
+  if (user.role === "student") nav.push(["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"],["live-classroom","Live classroom"]);
   if (user.role === "parent") nav.push(["parent","My children"]);
-  if (user.role === "teacher") nav.push(["teaching","Teaching workspace"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
+  if (user.role === "teacher") nav.push(["teaching","Teaching workspace"],["live-classroom","Live classroom"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
   nav.push(["assignments","Assignments"],["materials","Study materials"]);
-  if (user.role === "administrator") nav.push(["people","Users & courses"],["schools","School management"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
+  if (user.role === "administrator") nav.push(["people","Users & courses"],["schools","School management"],["live-classroom","Live classroom"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
   root.innerHTML = '<div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark small">EP</span><span>ExamPrep <b>Kenya</b></span></div><div class="side-caption">WORKSPACE</div><nav>' +
     nav.map(([id,label]) => '<button class="nav-item ' + (tab === id ? "active" : "") + '" data-tab="' + id + '">' + label + '</button>').join("") +
     '</nav><div class="sidebar-bottom"><div class="user-mini"><div class="avatar">' + esc((user.full_name || "U").slice(0,1).toUpperCase()) + '</div><div><b>' + esc(user.full_name) + '</b><small>' + esc(roleName(user.role)) + '</small></div></div><button class="nav-item" id="logout">Sign out</button></div></aside>' +
@@ -117,7 +117,7 @@ function shell(content) {
   document.querySelector("#logout").addEventListener("click", () => { token=""; user=null; localStorage.removeItem("examprep_token"); localStorage.removeItem("examprep_user"); authView(); });
 }
 
-function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", exams:"Examination management", reports:"Class performance reports", analytics:"Examination analytics", parent:"Parent portal" })[tab] || "Dashboard"; }
+function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", exams:"Examination management", reports:"Class performance reports", analytics:"Examination analytics", parent:"Parent portal", "live-classroom":"Live classroom" })[tab] || "Dashboard"; }
 function statCard(label, value) { return '<article class="stat-card"><span>' + esc(label) + '</span><strong>' + esc(value ?? 0) + '</strong></article>'; }
 function fileCard(file) {
   return '<article class="file-card"><div class="file-icon">FILE</div><div class="file-info"><b>' + esc(file.original_name) + '</b><small>' + Math.max(1, Math.round((file.size_bytes || 0)/1024)) + ' KB</small></div><button class="secondary" data-download="' + file.id + '">Download</button></article>';
@@ -211,6 +211,18 @@ function examinationAnalyticsWorkspace() {
   return html;
 }
 
+function liveClassroomWorkspace() {
+  if (user.role === "student") {
+    const rows = state.studentLiveSessions || [];
+    return '<div class="section-heading"><h2>My live classes</h2><p>Sessions scheduled for classes where you are enrolled.</p></div>' +
+      (rows.length ? rows.map(item => '<article class="panel"><div class="panel-head"><div><span class="pill">'+esc(item.status)+'</span><h3>'+esc(item.title)+'</h3><small>'+esc(item.teacher_name)+' · Class '+esc(item.class_id)+'</small></div><span>'+esc(new Date(item.starts_at).toLocaleString())+'</span></div><p>'+esc(item.description)+'</p><a href="'+esc(item.meeting_url)+'" target="_blank" rel="noopener noreferrer">Open meeting</a> '+(item.status!=="completed"?'<button class="primary" data-join-live="'+item.id+'">'+(item.joined?'Joined':'I joined the session')+'</button>':'<span class="pill">Completed</span>')+(item.recording_url?'<p><a href="'+esc(item.recording_url)+'" target="_blank" rel="noopener noreferrer">Watch recording</a></p>':'')+'</article>').join("") : '<div class="empty">No live classes have been scheduled for your enrolled classes yet.</div>');
+  }
+  const rows = state.teacherLiveSessions || [];
+  const classOptions = (state.attendanceClasses || []).map(item => '<option value="'+item.id+'">'+esc(item.school_name+' · '+item.name+(item.stream?' '+item.stream:''))+'</option>').join("");
+  return '<div class="section-heading"><h2>Live classroom planner</h2><p>Schedule a virtual lesson for a class you teach. Meetings are hosted by your selected provider.</p></div>' +
+    '<form id="live-session-form" class="panel create-panel"><h3>Schedule a live lesson</h3><label>Class<select name="class_id" required><option value="">Choose a class</option>'+classOptions+'</select></label><label>Session title<input name="title" required maxlength="180"></label><label>Description<textarea name="description" rows="3"></textarea></label><div class="question-option-grid"><label>Starts<input name="starts_at" type="datetime-local" required></label><label>Ends<input name="ends_at" type="datetime-local" required></label></div><label>Meeting URL<input name="meeting_url" type="url" required placeholder="https://meet.google.com/..."></label><button class="primary">Schedule live class</button></form>' +
+    (rows.length ? rows.map(item => '<article class="panel"><span class="pill">'+esc(item.status)+'</span><h3>'+esc(item.title)+'</h3><p>'+esc(new Date(item.starts_at).toLocaleString())+' · Class '+esc(item.class_id)+'</p><a href="'+esc(item.meeting_url)+'" target="_blank" rel="noopener noreferrer">Open meeting</a> '+(item.status==="scheduled"?'<button class="secondary" data-live-status="'+item.id+'" data-status="live">Mark live</button>':'')+(item.status==="live"?'<button class="secondary" data-live-status="'+item.id+'" data-status="completed">Complete session</button>':'')+'</article>').join("") : '<div class="empty">No sessions scheduled yet.</div>');
+}
 function studentExamResultsWorkspace() {
   let html = '<div class="section-heading"><div><h2>My examination results</h2><p>Published school examination results and your subject-by-subject performance.</p></div></div>';
   html += state.studentExams.length ? state.studentExams.map(exam => '<div class="review-row"><div><b>'+esc(exam.title)+'</b><small>'+esc(exam.exam_type)+' · '+esc(exam.class_name)+' · '+esc(exam.academic_year)+'</small></div><button class="secondary" data-student-exam-result="'+exam.id+'">View result slip</button></div>').join("") : '<div class="empty">No examination results have been published for your class yet.</div>';
@@ -267,6 +279,8 @@ function render() {
     html = practiceCentre();
   } else if (tab === "exam-results" && user.role === "student") {
     html = studentExamResultsWorkspace();
+  } else if (tab === "live-classroom" && ["student","teacher","administrator"].includes(user.role)) {
+    html = liveClassroomWorkspace();
   } else if (tab === "attendance" && ["teacher","administrator"].includes(user.role)) {
     html = attendanceWorkspace();
   } else if (tab === "exams" && ["teacher","administrator"].includes(user.role)) {
@@ -625,6 +639,22 @@ async function bindActions() {
     } catch(error) { state.error = error.message; render(); }
   });
 
+  const liveForm = document.querySelector("#live-session-form");
+  if (liveForm) liveForm.addEventListener("submit", async event => {
+    event.preventDefault(); const data = new FormData(liveForm);
+    try {
+      await request("/api/teacher/live-sessions", {method:"POST", body:JSON.stringify({class_id:Number(data.get("class_id")), title:data.get("title"), description:data.get("description") || "", starts_at:new Date(data.get("starts_at")).toISOString(), ends_at:new Date(data.get("ends_at")).toISOString(), meeting_url:data.get("meeting_url")})});
+      state.teacherLiveSessions = await request("/api/teacher/live-sessions"); state.message = "Live class scheduled."; render();
+    } catch(error) { state.error=error.message; render(); }
+  });
+  document.querySelectorAll("[data-live-status]").forEach(button => button.addEventListener("click", async () => {
+    try { await request("/api/teacher/live-sessions/"+button.dataset.liveStatus+"/status", {method:"PATCH", body:JSON.stringify({status:button.dataset.status})}); state.teacherLiveSessions=await request("/api/teacher/live-sessions"); state.message="Session status updated."; render(); }
+    catch(error) { state.error=error.message; render(); }
+  }));
+  document.querySelectorAll("[data-join-live]").forEach(button => button.addEventListener("click", async () => {
+    try { await request("/api/student/live-sessions/"+button.dataset.joinLive+"/join", {method:"POST"}); state.studentLiveSessions=await request("/api/student/live-sessions"); state.message="Your participation has been recorded."; render(); }
+    catch(error) { state.error=error.message; render(); }
+  }));
   const loadAnalytics = document.querySelector("#load-analytics");
   if(loadAnalytics) loadAnalytics.addEventListener("click", async () => {
     try {
