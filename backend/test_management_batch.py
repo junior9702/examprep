@@ -1058,6 +1058,9 @@ with TestClient(app) as client:
             "substitute_teacher_id":second_teacher_id, "reason":"Original teacher attending training"})
     check(substitution.status_code == 201 and substitution.json()["substitute_teacher"] == "Second Teacher",
           "Administrator records a date-specific substitute teacher")
+    edit_after_substitution = client.patch(f"/api/admin/timetable/{replacement_id}", headers=admin_headers, json=edit_payload)
+    check(edit_after_substitution.status_code == 409,
+          "Timetable prevents rewriting a lesson after substitution history exists")
     duplicate_substitution = client.post(f"/api/admin/timetable/{replacement_id}/substitutions",
         headers=admin_headers, json={"effective_date":"2026-05-04",
             "substitute_teacher_id":second_teacher_id, "reason":"Duplicate"})
