@@ -1264,9 +1264,9 @@ with TestClient(app) as client:
     other_student_edit = client.patch(f"/api/student/study-plan/tasks/{study_task_id}",
         headers=headers(other_student_token), json={"status": "pending"})
     check(other_student_edit.status_code == 404, "Another student cannot edit someone else's study task")
-    unlinked_parent_plan = client.get(f"/api/parent/students/{student_record['id']}/study-plan",
-        headers=headers(other_student_token))
-    check(unlinked_parent_plan.status_code == 403, "Student cannot access parent study-plan endpoint")
+    unlinked_parent_plan = client.get(f"/api/parent/students/{other_student_id}/study-plan",
+        headers=parent_headers)
+    check(unlinked_parent_plan.status_code == 404, "Parent cannot view a study plan for an unlinked learner")
 
     print("\\nALL MANAGEMENT API TESTS PASSED")
 temp_dir.cleanup()
