@@ -910,11 +910,21 @@ with TestClient(app) as client:
     })
     check(class_announcement.status_code == 201 and class_announcement.json()["school_id"] == school_id,
           "Assigned teacher publishes a class announcement")
+    other_school = client.post("/api/admin/schools", headers=admin_headers, json={
+        "name":"Other Test School", "code":"OTHER-TEST", "county":"Kisumu"
+    })
+    check(other_school.status_code == 201, "Administrator creates a second school for privacy checks")
+    other_notice = client.post("/api/announcements", headers=admin_headers, json={
+        "school_id":other_school.json()["id"], "title":"Other school notice", "body":"Private to another school."
+    })
+    check(other_notice.status_code == 201, "Administrator publishes an announcement for a separate school")
     student_announcements = client.get("/api/announcements", headers=student_headers)
     parent_announcements = client.get("/api/announcements", headers=parent_headers)
     check(student_announcements.status_code == 200 and len(student_announcements.json()) == 2
           and parent_announcements.status_code == 200 and len(parent_announcements.json()) == 2,
           "Enrolled student and linked parent see relevant school and class announcements")
+    check(len(student_announcements.json()) == 2 and len(parent_announcements.json()) == 2,
+          "Learners and parents cannot see announcements from another school")
     teacher_denied_announcement = client.post("/api/announcements", headers=teacher_headers, json={
         "class_id": class_id + 9999, "title": "Outside class", "body": "Not allowed"
     })
