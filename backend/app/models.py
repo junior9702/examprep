@@ -222,6 +222,24 @@ class SchoolGradingBand(Base):
     __table_args__ = (UniqueConstraint("school_id", "label"), UniqueConstraint("school_id", "min_score"))
 
 
+class AcademicTerm(Base):
+    __tablename__ = "academic_terms"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    academic_year: Mapped[str] = mapped_column(String(12), index=True)
+    term_number: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(40))
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(12), default="open", index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
+    __table_args__ = (
+        UniqueConstraint("school_id", "academic_year", "term_number"),
+    )
+
+
 class ReportCardRecord(Base):
     __tablename__ = "report_card_records"
     id: Mapped[int] = mapped_column(primary_key=True)
