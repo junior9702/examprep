@@ -748,3 +748,53 @@ def parent_student_attendance(
          "stream": school_class.stream, "school_name": school.name}
         for record, school_class, school in rows
     ]
+
+
+
+@router.get("/api/teacher/classes")
+def teacher_school_classes(
+    db: Session = Depends(get_db),
+    teacher: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    query = (
+        select(models.SchoolClass, models.School)
+        .join(models.School, models.School.id == models.SchoolClass.school_id)
+        .order_by(models.School.name, models.SchoolClass.name, models.SchoolClass.stream)
+    )
+    if teacher.role == "teacher":
+        query = query.join(
+            models.TeacherClassAssignment,
+            models.TeacherClassAssignment.class_id == models.SchoolClass.id
+        ).where(models.TeacherClassAssignment.teacher_id == teacher.id)
+    rows = db.execute(query).all()
+    return [
+        {"id": school_class.id, "school_id": school.id, "school_name": school.name,
+         "name": school_class.name, "stream": school_class.stream,
+         "level": school_class.level, "academic_year": school_class.academic_year,
+         "students": db.scalar(select(func.count()).select_from(models.SchoolEnrollment)
+                               .where(models.SchoolEnrollment.class_id == school_class.id)) or 0}
+        for school_class, school in rows
+    ]
+
+
+@router.get("/api/classes/{class_id}/students")
+def list_class_students(
+    class_id: int,
+    db: Session = Depends(get_db),
+    actor: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    if not db.get(models.SchoolClass, class_id):
+        raise HTTPException(404, "Class not found")
+    if actor.role == "teacher" and not db.scalar(select(models.TeacherClassAssignment).where(
+        models.TeacherClassAssignment.class_id == class_id,
+        models.TeacherClassAssignment.teacher_id == actor.id
+    )):
+        raise HTTPException(403, "You are not assigned to this class")
+    rows = db.execute(
+        select(models.User.id, models.User.full_name, models.User.email)
+        .join(models.SchoolEnrollment, models.SchoolEnrollment.student_id == models.User.id)
+        .where(models.SchoolEnrollment.class_id == class_id,
+               models.User.role == "student", models.User.is_active.is_(True))
+        .order_by(models.User.full_name)
+    ).all()
+    return [{"id": row.id, "full_name": row.full_name, "email": row.email} for row in rows]
