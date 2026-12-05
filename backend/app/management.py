@@ -2741,6 +2741,10 @@ def edit_timetable_entry(
         raise HTTPException(404, "Timetable entry not found")
     if item.status == "cancelled":
         raise HTTPException(409, "Cancelled timetable entries cannot be edited")
+    if db.scalar(select(models.TeacherSubstitution.id).where(
+        models.TeacherSubstitution.timetable_entry_id == item.id
+    )):
+        raise HTTPException(409, "This lesson has substitution history; create a new timetable slot instead of rewriting it")
     school_class, term, teacher, subject = _validate_timetable_fields(data, db, item.id)
     db.add(models.TimetableChange(timetable_entry_id=item.id,
         previous_json=json.dumps(_timetable_snapshot(item)), changed_by=admin.id))
