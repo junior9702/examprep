@@ -1123,7 +1123,6 @@ temp_dir.cleanup()
         db.flush()
         db.add(models.SchoolEnrollment(class_id=school_class.id, student_id=student_record.id))
         db.add(models.TeacherClassAssignment(class_id=school_class.id, teacher_id=teacher_record.id, subject="Mathematics"))
-        db.add(models.ParentStudentLink(parent_id=parent_record.id, student_id=student_record.id))
         db.commit()
         communication_class_id = school_class.id
         communication_student_id = student_record.id
