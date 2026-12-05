@@ -3071,3 +3071,16 @@ def parent_competency_portfolio(student_id: int, db: Session = Depends(get_db),
         models.ParentStudentLink.student_id == student_id)):
         raise HTTPException(404, "Learner not found")
     return learner_competency_portfolio(student_id, db)
+
+@router.get("/api/teacher/classes/{class_id}/competency-assessments")
+def teacher_class_competency_assessments(class_id: int, db: Session = Depends(get_db),
+    user: models.User = Depends(require_roles("teacher", "administrator"))):
+    cls = db.get(models.SchoolClass, class_id)
+    if not cls:
+        raise HTTPException(404, "Class not found")
+    if user.role == "teacher" and not teacher_can_assess_class(user, class_id, db):
+        raise HTTPException(403, "You are not assigned to this class")
+    rows = db.scalars(select(models.CompetencyAssessment).where(
+        models.CompetencyAssessment.class_id == class_id).order_by(
+        models.CompetencyAssessment.assessed_on.desc()).limit(500)).all()
+    return [competency_assessment_data(x, db) for x in rows]
