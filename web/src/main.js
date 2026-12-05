@@ -137,7 +137,7 @@ function render() {
   } else if (tab === "people") {
     html = '<div class="section-heading"><h2>Users & courses</h2><p>Assign staff roles and manage learning courses.</p></div><div class="panel"><h3>User accounts</h3>' +
       state.users.map((account) => '<div class="user-row"><div><b>' + esc(account.full_name) + '</b><small>' + esc(account.email) + ' · ' + esc(account.role) + '</small></div><select data-role-user="' + account.id + '"><option value="student" ' + (account.role==="student"?"selected":"") + '>Student</option><option value="teacher" ' + (account.role==="teacher"?"selected":"") + '>Teacher</option><option value="parent" ' + (account.role==="parent"?"selected":"") + '>Parent</option><option value="administrator" ' + (account.role==="administrator"?"selected":"") + '>Administrator</option></select></div>').join("") +
-      '</div><form id="course-form" class="panel create-panel"><h3>Create a course</h3><label>Category<input name="category" required placeholder="e.g. KCSE"></label><label>Subject<input name="subject" required placeholder="e.g. Mathematics"></label><label>Course title<input name="title" required></label><label>Description<textarea name="description" rows="2"></textarea></label><label>Level<input name="level" value="General"></label><button class="primary">Create course</button></form><div class="panel"><h3>Courses</h3>' + state.courses.map((c) => '<div class="user-row"><div><b>' + esc(c.title) + '</b><small>' + esc(c.category) + ' · ' + esc(c.subject) + '</small></div>' + (c.is_published ? '<span class="pill">Published</span>' : '<button class="secondary" data-publish-course="' + c.id + '">Publish</button>') + '</div>').join("") + '</div>';
+      '</div><form id="course-form" class="panel create-panel"><h3>Create a course</h3><label>Category<input name="category" required placeholder="e.g. KCSE"></label><label>Subject<input name="subject" required placeholder="e.g. Mathematics"></label><label>Course title<input name="title" required></label><label>Description<textarea name="description" rows="2"></textarea></label><label>Level<input name="level" value="General"></label><button class="primary">Create course</button></form><div class="panel"><h3>Courses</h3>' + state.courses.map((c) => '<div class="course-admin-card"><div class="user-row"><div><b>' + esc(c.title) + '</b><small>' + esc(c.category) + ' · ' + esc(c.subject) + '</small></div>' + (c.is_published ? '<span class="pill">Published</span>' : '<button class="secondary" data-publish-course="' + c.id + '">Publish course first</button>') + '</div>' + (c.is_published ? '<form class="question-create-form" data-course-question="' + c.id + '"><h4>Add an exam question</h4><label>Question<textarea name="prompt" rows="2" required></textarea></label><div class="question-option-grid"><label>Option A<input name="option_a" required></label><label>Option B<input name="option_b" required></label><label>Option C<input name="option_c" required></label><label>Option D<input name="option_d" required></label></div><div class="question-option-grid"><label>Correct answer<select name="answer"><option>A</option><option>B</option><option>C</option><option>D</option></select></label><label>Difficulty<select name="difficulty"><option>easy</option><option selected>medium</option><option>hard</option></select></label></div><label>Explanation<textarea name="explanation" rows="2" placeholder="Explain why the answer is correct"></textarea></label><button class="primary">Add and publish question</button></form>' : '<p class="muted small-text">Publish this course before adding student questions.</p>') + '</div>').join("") + '</div>';
   }
   shell(html);
   bindActions();
@@ -210,6 +210,24 @@ async function bindActions() {
     try { state.practiceQuestions = await request("/api/courses/" + state.selectedCourse + "/questions?limit=30"); render(); }
     catch (error) { state.error = error.message; render(); }
   });
+  document.querySelectorAll(".question-create-form").forEach((form) => form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const courseId = Number(form.dataset.courseQuestion);
+    const payload = {
+      prompt:data.get("prompt"), option_a:data.get("option_a"), option_b:data.get("option_b"),
+      option_c:data.get("option_c"), option_d:data.get("option_d"), answer:data.get("answer"),
+      difficulty:data.get("difficulty"), explanation:data.get("explanation") || ""
+    };
+    const button = form.querySelector("button");
+    button.disabled = true; button.textContent = "Publishing question...";
+    try {
+      const created = await request("/api/admin/courses/" + courseId + "/questions", { method:"POST", body:JSON.stringify(payload) });
+      await request("/api/admin/questions/" + created.id + "/publish", { method:"PATCH" });
+      state.message = "Question added and published.";
+      render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
   const courseForm = document.querySelector("#course-form");
   if (courseForm) courseForm.addEventListener("submit", async (event) => {
     event.preventDefault(); const data = new FormData(courseForm);
