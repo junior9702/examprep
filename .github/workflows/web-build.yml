@@ -25,5 +25,7 @@ jobs:
           cache-dependency-path: web/package.json
       - name: Install dependencies
         run: npm install
+      - name: Verify application entrypoint
+        run: test -s src/main.js
       - name: Build web app
         run: npm run build
