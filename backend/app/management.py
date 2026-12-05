@@ -893,8 +893,8 @@ class ExamPaperCreate(BaseModel):
     subject: str = Field(min_length=2, max_length=120)
     paper_name: str = Field(default="Paper 1", min_length=1, max_length=120)
     exam_date: date
-    start_time: str = Field(pattern="^(?:[01]\\d|2[0-3]):[0-5]\\d$")
-    end_time: str = Field(pattern="^(?:[01]\\d|2[0-3]):[0-5]\\d$")
+    start_time: str = Field(pattern="^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+    end_time: str = Field(pattern="^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
     venue: str = Field(default="", max_length=120)
     max_marks: int = Field(default=100, ge=1, le=1000)
     teacher_id: int
@@ -2507,8 +2507,8 @@ class TimetableEntryCreate(BaseModel):
     subject: str = Field(min_length=2, max_length=120)
     teacher_id: int = Field(gt=0)
     weekday: int = Field(ge=0, le=6)
-    start_time: str = Field(pattern=r"^([01]\\d|2[0-3]):[0-5]\\d$")
-    end_time: str = Field(pattern=r"^([01]\\d|2[0-3]):[0-5]\\d$")
+    start_time: str = Field(pattern="^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+    end_time: str = Field(pattern="^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
     room: str = Field(default="", max_length=120)
 
 
