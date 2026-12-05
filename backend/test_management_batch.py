@@ -443,14 +443,77 @@ with TestClient(app) as client:
         card.status_code == 200
         and card.json()["student"]["name"] == "Test Student"
         and card.json()["summary"]["average_percentage"] == 100.0
-        and card.json()["summary"]["attendance_percentage"] == 100.0,
+        and card.json()["summary"]["attendance_percentage"] == 100.0
+        and card.json()["approval"]["status"] == "not_saved",
         "Assigned teacher can generate learner report card with quiz and attendance summaries"
+    )
+    saved_card = client.post(
+        f"/api/classes/{class_id}/students/{student_record['id']}/report-card/draft",
+        headers=teacher_headers,
+        json={"teacher_comment": "Consistent effort; keep practising algebra."}
+    )
+    check(
+        saved_card.status_code == 200
+        and saved_card.json()["status"] == "draft"
+        and saved_card.json()["teacher_comment"] == "Consistent effort; keep practising algebra.",
+        "Assigned teacher saves a permanent report-card comment as a draft"
+    )
+    report_queue = client.get(
+        f"/api/admin/classes/{class_id}/report-cards",
+        headers=admin_headers
+    )
+    check(
+        report_queue.status_code == 200
+        and len(report_queue.json()) == 1
+        and report_queue.json()[0]["status"] == "draft",
+        "Administrator can review saved report-card drafts"
+    )
+    parent_cards_before = client.get(
+        f"/api/parent/students/{student_record['id']}/report-cards",
+        headers=parent_headers
+    )
+    check(parent_cards_before.status_code == 200 and parent_cards_before.json() == [],
+          "Parent cannot see report cards before administrator approval")
+    parent_card_before = client.get(
+        f"/api/classes/{class_id}/students/{student_record['id']}/report-card",
+        headers=parent_headers
+    )
+    check(parent_card_before.status_code == 404, "Parent cannot open an unapproved report card")
+    approval = client.patch(
+        f"/api/admin/report-cards/{saved_card.json()['id']}/approve",
+        headers=admin_headers
+    )
+    check(
+        approval.status_code == 200
+        and approval.json()["status"] == "approved"
+        and approval.json()["approved_at"] is not None,
+        "Administrator approves report card with audit details"
+    )
+    parent_cards_after = client.get(
+        f"/api/parent/students/{student_record['id']}/report-cards",
+        headers=parent_headers
+    )
+    check(
+        parent_cards_after.status_code == 200
+        and len(parent_cards_after.json()) == 1
+        and parent_cards_after.json()[0]["teacher_comment"] == "Consistent effort; keep practising algebra.",
+        "Linked parent sees the approved report card and saved teacher comment"
     )
     parent_card = client.get(
         f"/api/classes/{class_id}/students/{student_record['id']}/report-card",
         headers=parent_headers
     )
-    check(parent_card.status_code == 200, "Linked parent can view learner report card")
+    check(
+        parent_card.status_code == 200
+        and parent_card.json()["teacher_comment"] == "Consistent effort; keep practising algebra.",
+        "Linked parent can view the approved printable report card"
+    )
+    locked_card = client.post(
+        f"/api/classes/{class_id}/students/{student_record['id']}/report-card/draft",
+        headers=teacher_headers,
+        json={"teacher_comment": "Attempted edit after approval"}
+    )
+    check(locked_card.status_code == 409, "Teacher cannot silently edit an approved report card")
     denied_parent_card = client.get(
         f"/api/classes/{class_id}/students/{teacher_id}/report-card",
         headers=parent_headers
