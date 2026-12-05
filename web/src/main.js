@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -106,9 +106,9 @@ function shell(content) {
   const nav = [["dashboard","Overview"]];
   if (user.role === "student") nav.push(["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"]);
   if (user.role === "parent") nav.push(["parent","My children"]);
-  if (user.role === "teacher") nav.push(["teaching","Teaching workspace"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"]);
+  if (user.role === "teacher") nav.push(["teaching","Teaching workspace"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
   nav.push(["assignments","Assignments"],["materials","Study materials"]);
-  if (user.role === "administrator") nav.push(["people","Users & courses"],["schools","School management"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"]);
+  if (user.role === "administrator") nav.push(["people","Users & courses"],["schools","School management"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
   root.innerHTML = '<div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark small">EP</span><span>ExamPrep <b>Kenya</b></span></div><div class="side-caption">WORKSPACE</div><nav>' +
     nav.map(([id,label]) => '<button class="nav-item ' + (tab === id ? "active" : "") + '" data-tab="' + id + '">' + label + '</button>').join("") +
     '</nav><div class="sidebar-bottom"><div class="user-mini"><div class="avatar">' + esc((user.full_name || "U").slice(0,1).toUpperCase()) + '</div><div><b>' + esc(user.full_name) + '</b><small>' + esc(roleName(user.role)) + '</small></div></div><button class="nav-item" id="logout">Sign out</button></div></aside>' +
@@ -117,7 +117,7 @@ function shell(content) {
   document.querySelector("#logout").addEventListener("click", () => { token=""; user=null; localStorage.removeItem("examprep_token"); localStorage.removeItem("examprep_user"); authView(); });
 }
 
-function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", exams:"Examination management", reports:"Class performance reports", parent:"Parent portal" })[tab] || "Dashboard"; }
+function tabTitle() { return ({ dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", exams:"Examination management", reports:"Class performance reports", analytics:"Examination analytics", parent:"Parent portal" })[tab] || "Dashboard"; }
 function statCard(label, value) { return '<article class="stat-card"><span>' + esc(label) + '</span><strong>' + esc(value ?? 0) + '</strong></article>'; }
 function fileCard(file) {
   return '<article class="file-card"><div class="file-icon">FILE</div><div class="file-info"><b>' + esc(file.original_name) + '</b><small>' + Math.max(1, Math.round((file.size_bytes || 0)/1024)) + ' KB</small></div><button class="secondary" data-download="' + file.id + '">Download</button></article>';
@@ -181,6 +181,29 @@ function examResultSlip(result, isParent = false) {
     '<div class="stats-grid">' + statCard("Learner", result.student.full_name) + statCard("Class position", result.class_position ? result.class_position + " / " + result.class_size : "—") + statCard("Total score", result.total_score + " / " + result.total_max_marks) + statCard("Overall percentage", result.percentage == null ? "—" : result.percentage + "%") + statCard("Grade", result.grade || "Not configured") + '</div>' +
     '<h3>Subject performance</h3><div class="table-wrap"><table><thead><tr><th>Subject</th><th>Paper</th><th>Score</th><th>Maximum</th><th>Subject %</th><th>Grade</th><th>Comment</th></tr></thead><tbody>' + result.subjects.map(subject => subject.papers.map(paper => '<tr><td>'+esc(subject.subject)+'</td><td>'+esc(paper.paper)+'</td><td>'+esc(paper.score)+'</td><td>'+esc(paper.max_marks)+'</td><td>'+esc(subject.percentage)+'%</td><td>'+esc(subject.grade || '—')+'</td><td>'+esc(paper.comment || "—")+'</td></tr>').join("")).join("") + '</tbody></table></div>' +
     '<div class="result-signatures"><span>Class teacher</span><span>Parent / guardian</span><span>School stamp</span></div><button class="primary" id="print-exam-result">Print / Save as PDF</button></div>';
+}
+
+
+function examinationAnalyticsWorkspace() {
+  const schools = (state.schools || []).map(x => '<option value="'+x.id+'"'+(state.analyticsSchoolId===x.id?' selected':'')+'>'+esc(x.name)+' · '+esc(x.county)+'</option>').join('');
+  const classes = (state.attendanceClasses || []).map(x => '<option value="'+x.id+'"'+(state.analyticsClassId===x.id?' selected':'')+'>'+esc((x.school_name ? x.school_name+' · ' : '')+x.name+(x.stream?' '+x.stream:''))+'</option>').join('');
+  const data=state.analyticsData;
+  const exams=(data?.examinations || []).map(x=>'<option value="'+x.id+'"'+(state.analyticsExamId===x.id?' selected':'')+'>'+esc(x.title+' · '+x.start_date)+'</option>').join('');
+  let html='<div class="section-heading"><div><h2>Examination analytics</h2><p>Analysis uses published examinations and administrator-approved papers only. The support benchmark is 50%.</p></div><button class="secondary" id="print-analytics">Print report</button></div>';
+  html+='<div class="panel"><div class="form-grid">';
+  if(user.role==="administrator") html+='<label>School<select id="analytics-school"><option value="">Choose a school</option>'+schools+'</select></label>';
+  else html+='<label>Assigned class<select id="analytics-class"><option value="">All assigned classes</option>'+classes+'</select></label>';
+  html+='<div class="form-actions"><button class="primary" id="load-analytics">Generate analytics</button></div></div>';
+  if(data && exams.length) html+='<div class="form-grid"><label>Published examination filter<select id="analytics-exam"><option value="">All published examinations</option>'+exams+'</select></label><div class="form-actions"><button class="secondary" id="filter-analytics">Apply filter</button></div></div>';
+  html+='</div>';
+  if(!data) return html+'<div class="empty">Choose a school or assigned class to generate an examination analysis.</div>';
+  const summary=data.summary||{};
+  html+='<div class="stats-grid">'+statCard("Classes",summary.classes)+statCard("Learners",summary.students)+statCard("Published exams",summary.exams)+statCard("Overall average",summary.average_percentage==null?"No data":summary.average_percentage+"%")+statCard("Pass rate · 50% benchmark",summary.pass_rate==null?"No data":summary.pass_rate+"%")+'</div>';
+  html+='<div class="panel"><h3>Class comparison</h3><div class="table-wrap"><table><thead><tr><th>Class</th><th>Learners</th><th>Assessed</th><th>Average</th><th>Pass rate</th></tr></thead><tbody>'+(data.classes||[]).map(x=>'<tr><td>'+esc(x.class_name+(x.stream?' '+x.stream:''))+'</td><td>'+x.students+'</td><td>'+x.learners_assessed+'</td><td>'+(x.average_percentage==null?'—':x.average_percentage+'%')+'</td><td>'+(x.pass_rate==null?'—':x.pass_rate+'%')+'</td></tr>').join('')+'</tbody></table></div></div>';
+  html+='<div class="panel"><h3>Subject performance</h3><div class="table-wrap"><table><thead><tr><th>Subject</th><th>Classes</th><th>Marked papers</th><th>Average</th></tr></thead><tbody>'+(data.subjects||[]).map(x=>'<tr><td>'+esc(x.subject)+'</td><td>'+x.classes+'</td><td>'+x.marks+'</td><td>'+(x.average_percentage==null?'—':x.average_percentage+'%')+'</td></tr>').join('')+'</tbody></table></div></div>';
+  if(user.role==="administrator") html+='<div class="panel"><h3>Teacher / subject performance</h3><div class="table-wrap"><table><thead><tr><th>Teacher</th><th>Subjects</th><th>Marked papers</th><th>Average</th></tr></thead><tbody>'+(data.teachers||[]).map(x=>'<tr><td>'+esc(x.teacher_name)+'</td><td>'+esc(x.subjects.join(", "))+'</td><td>'+x.marks+'</td><td>'+(x.average_percentage==null?'—':x.average_percentage+'%')+'</td></tr>').join('')+'</tbody></table></div></div>';
+  html+='<div class="panel"><h3>Learners needing academic support</h3><p class="muted">Learners below the 50% benchmark across the selected published examination set.</p>'+(data.learners_needing_support||[]).length?'<div class="table-wrap"><table><thead><tr><th>Learner</th><th>Class</th><th>Average</th><th>Support indicator</th></tr></thead><tbody>'+(data.learners_needing_support||[]).map(x=>'<tr><td>'+esc(x.student_name)+'</td><td>'+esc(x.class_name)+'</td><td>'+x.average_percentage+'%</td><td>'+esc(x.reason)+'</td></tr>').join('')+'</tbody></table></div>':'<p>No learners are currently below the support benchmark in this selection.</p>'+'</div>';
+  return html;
 }
 
 function studentExamResultsWorkspace() {
@@ -591,6 +614,33 @@ async function bindActions() {
       state.schoolExams = await request("/api/classes/" + state.examClassId + "/exams"); state.examResults = await request("/api/classes/" + state.examClassId + "/exams/" + state.selectedExamId + "/results"); state.message = "Examination results published."; render();
     } catch(error) { state.error = error.message; render(); }
   });
+
+  const loadAnalytics = document.querySelector("#load-analytics");
+  if(loadAnalytics) loadAnalytics.addEventListener("click", async () => {
+    try {
+      if(user.role==="administrator") {
+        state.analyticsSchoolId=Number(document.querySelector("#analytics-school").value);
+        if(!state.analyticsSchoolId) throw new Error("Choose a school first.");
+        state.analyticsData=await request("/api/admin/schools/"+state.analyticsSchoolId+"/examination-analytics");
+      } else {
+        state.analyticsClassId=Number(document.querySelector("#analytics-class").value)||0;
+        state.analyticsData=await request("/api/teacher/examination-analytics"+(state.analyticsClassId?"?class_id="+state.analyticsClassId:""));
+      }
+      state.analyticsExamId=0; render();
+    } catch(error) { state.error=error.message; render(); }
+  });
+  const filterAnalytics=document.querySelector("#filter-analytics");
+  if(filterAnalytics) filterAnalytics.addEventListener("click", async () => {
+    try {
+      state.analyticsExamId=Number(document.querySelector("#analytics-exam").value)||0;
+      const query=state.analyticsExamId?"?exam_id="+state.analyticsExamId:"";
+      if(user.role==="administrator") state.analyticsData=await request("/api/admin/schools/"+state.analyticsSchoolId+"/examination-analytics"+query);
+      else state.analyticsData=await request("/api/teacher/examination-analytics"+(state.analyticsClassId?"?class_id="+state.analyticsClassId+"&":"?")+query.slice(1));
+      render();
+    } catch(error) { state.error=error.message; render(); }
+  });
+  const printAnalytics=document.querySelector("#print-analytics");
+  if(printAnalytics) printAnalytics.addEventListener("click",()=>window.print());
   const loadReport = document.querySelector("#load-class-report");
   if (loadReport) loadReport.addEventListener("click", async () => {
     const classId = Number(document.querySelector("#report-class").value);
