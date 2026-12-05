@@ -89,6 +89,23 @@ class Assignment(Base):
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
+
+class AssignmentTarget(Base):
+    __tablename__ = "assignment_targets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    assignment_id: Mapped[int] = mapped_column(ForeignKey("assignments.id"), index=True)
+    class_id: Mapped[int] = mapped_column(ForeignKey("school_classes.id"), index=True)
+    __table_args__ = (UniqueConstraint("assignment_id", "class_id"),)
+
+class AssignmentRubricCriterion(Base):
+    __tablename__ = "assignment_rubric_criteria"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    assignment_id: Mapped[int] = mapped_column(ForeignKey("assignments.id"), index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(Text, default="")
+    points: Mapped[int] = mapped_column(Integer)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
 class AssignmentSubmission(Base):
     __tablename__ = "assignment_submissions"
     id: Mapped[int] = mapped_column(primary_key=True)
