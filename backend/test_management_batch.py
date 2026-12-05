@@ -148,13 +148,27 @@ with TestClient(app) as client:
     check(question_response.status_code == 201, "Teacher creates question")
     question_id = question_response.json()["id"]
 
+    # Add a second lesson and leave it unpublished to verify the review queue.
+    draft_lesson_response = client.post(
+        f"/api/admin/courses/{course_id}/lessons",
+        headers=teacher_headers,
+        json={
+            "title": "Draft algebra extension",
+            "lesson_type": "notes",
+            "body": "Awaiting administrator review",
+            "position": 2
+        }
+    )
+    check(draft_lesson_response.status_code == 201, "Teacher creates lesson draft")
+    draft_lesson_id = draft_lesson_response.json()["id"]
+
     review_response = client.get(
         f"/api/admin/courses/{course_id}/review",
         headers=admin_headers
     )
     check(
         review_response.status_code == 200
-        and any(item["id"] == lesson_id for item in review_response.json()["lessons"])
+        and any(item["id"] == draft_lesson_id for item in review_response.json()["lessons"])
         and any(item["id"] == question_id for item in review_response.json()["questions"]),
         "Administrator can review teacher lesson and question drafts"
     )
