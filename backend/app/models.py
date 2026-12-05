@@ -210,6 +210,18 @@ class AttendanceRecord(Base):
     __table_args__ = (UniqueConstraint("class_id", "student_id", "attendance_date"),)
 
 
+class SchoolGradingBand(Base):
+    __tablename__ = "school_grading_bands"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    label: Mapped[str] = mapped_column(String(20))
+    min_score: Mapped[int] = mapped_column(Integer)
+    max_score: Mapped[int] = mapped_column(Integer)
+    grade_point: Mapped[float | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("school_id", "label"), UniqueConstraint("school_id", "min_score"))
+
+
 class ReportCardRecord(Base):
     __tablename__ = "report_card_records"
     id: Mapped[int] = mapped_column(primary_key=True)
