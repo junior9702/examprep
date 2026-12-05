@@ -325,6 +325,34 @@ with TestClient(app) as client:
     check(school.status_code == 201, "Administrator creates a school")
     school_id = school.json()["id"]
 
+    # Academic calendar: term dates are stored independently from annual report cards.
+    term_one = client.post(
+        f"/api/admin/schools/{school_id}/terms", headers=admin_headers,
+        json={"academic_year":"2026", "term_number":1,
+              "start_date":"2026-01-05", "end_date":"2026-04-10"}
+    )
+    check(term_one.status_code == 201 and term_one.json()["name"] == "Term 1",
+          "Administrator creates a dated academic term")
+    term_id = term_one.json()["id"]
+    overlapping_term = client.post(
+        f"/api/admin/schools/{school_id}/terms", headers=admin_headers,
+        json={"academic_year":"2026", "term_number":2,
+              "start_date":"2026-04-01", "end_date":"2026-08-01"}
+    )
+    check(overlapping_term.status_code == 409, "Overlapping academic term dates are rejected")
+    invalid_term = client.post(
+        f"/api/admin/schools/{school_id}/terms", headers=admin_headers,
+        json={"academic_year":"2026", "term_number":2,
+              "start_date":"2026-09-01", "end_date":"2026-08-01"}
+    )
+    check(invalid_term.status_code == 422, "Academic terms with reversed dates are rejected")
+    denied_term = client.post(
+        f"/api/admin/schools/{school_id}/terms", headers=student_headers,
+        json={"academic_year":"2026", "term_number":2,
+              "start_date":"2026-04-20", "end_date":"2026-08-01"}
+    )
+    check(denied_term.status_code == 403, "Students cannot create academic terms")
+
     grading_scale = client.put(
         f"/api/admin/schools/{school_id}/grading-scale",
         headers=admin_headers,
@@ -368,6 +396,32 @@ with TestClient(app) as client:
     )
     check(school_class.status_code == 201, "Administrator creates a class and stream")
     class_id = school_class.json()["id"]
+
+    class_terms = client.get(f"/api/classes/{class_id}/terms", headers=teacher_headers)
+    check(class_terms.status_code == 200 and class_terms.json()[0]["id"] == term_id,
+          "Assigned teacher can retrieve the class academic calendar")
+    term_report = client.get(
+        f"/api/classes/{class_id}/terms/{term_id}/reports", headers=teacher_headers
+    )
+    check(term_report.status_code == 200 and term_report.json()["term"]["name"] == "Term 1"
+          and term_report.json()["summary"]["quiz_attempts"] == 0,
+          "Term report uses the selected term date range")
+    closed_term = client.patch(
+        f"/api/admin/terms/{term_id}/status", headers=admin_headers,
+        json={"status":"closed"}
+    )
+    check(closed_term.status_code == 200 and closed_term.json()["status"] == "closed",
+          "Administrator can close an academic term")
+    reopened_term = client.patch(
+        f"/api/admin/terms/{term_id}/status", headers=admin_headers,
+        json={"status":"open"}
+    )
+    check(reopened_term.status_code == 200 and reopened_term.json()["status"] == "open",
+          "Administrator can reopen a term when corrections are needed")
+    denied_term_report = client.get(
+        f"/api/classes/{class_id}/terms/{term_id}/reports", headers=student_headers
+    )
+    check(denied_term_report.status_code == 403, "Students cannot access staff term reports")
 
     enrollment = client.post(
         f"/api/admin/classes/{class_id}/students", headers=admin_headers,
