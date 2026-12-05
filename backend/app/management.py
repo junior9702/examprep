@@ -826,6 +826,203 @@ def parent_linked_students(
         for student, _link in rows
     ]
 
+
+class AcademicTermCreate(BaseModel):
+    academic_year: str = Field(min_length=4, max_length=12)
+    term_number: int = Field(ge=1, le=3)
+    start_date: date
+    end_date: date
+
+
+class AcademicTermStatusUpdate(BaseModel):
+    status: str = Field(pattern="^(open|closed)$")
+
+
+def academic_term_data(term):
+    return {
+        "id": term.id, "school_id": term.school_id,
+        "academic_year": term.academic_year, "term_number": term.term_number,
+        "name": term.name, "start_date": term.start_date,
+        "end_date": term.end_date, "status": term.status
+    }
+
+
+@router.post("/api/admin/schools/{school_id}/terms", status_code=201)
+def create_academic_term(
+    school_id: int, data: AcademicTermCreate, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    school = db.get(models.School, school_id)
+    if not school or not school.is_active:
+        raise HTTPException(404, "Active school not found")
+    if data.start_date > data.end_date:
+        raise HTTPException(422, "Term start date must be on or before its end date")
+    year = data.academic_year.strip()
+    if not year:
+        raise HTTPException(422, "Academic year is required")
+    overlap = db.scalar(select(models.AcademicTerm).where(
+        models.AcademicTerm.school_id == school_id,
+        models.AcademicTerm.academic_year == year,
+        models.AcademicTerm.start_date <= data.end_date,
+        models.AcademicTerm.end_date >= data.start_date
+    ))
+    if overlap:
+        raise HTTPException(409, "Term dates overlap an existing term in this academic year")
+    existing = db.scalar(select(models.AcademicTerm).where(
+        models.AcademicTerm.school_id == school_id,
+        models.AcademicTerm.academic_year == year,
+        models.AcademicTerm.term_number == data.term_number
+    ))
+    if existing:
+        raise HTTPException(409, "This term already exists for the academic year")
+    term = models.AcademicTerm(
+        school_id=school_id, academic_year=year, term_number=data.term_number,
+        name=f"Term {data.term_number}", start_date=data.start_date,
+        end_date=data.end_date, created_by=admin.id
+    )
+    db.add(term)
+    db.commit()
+    db.refresh(term)
+    return academic_term_data(term)
+
+
+@router.get("/api/admin/schools/{school_id}/terms")
+def list_academic_terms(
+    school_id: int, academic_year: str | None = None,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    if not db.get(models.School, school_id):
+        raise HTTPException(404, "School not found")
+    query = select(models.AcademicTerm).where(models.AcademicTerm.school_id == school_id)
+    if academic_year:
+        query = query.where(models.AcademicTerm.academic_year == academic_year)
+    terms = db.scalars(query.order_by(
+        models.AcademicTerm.academic_year.desc(), models.AcademicTerm.term_number
+    )).all()
+    return [academic_term_data(term) for term in terms]
+
+
+@router.patch("/api/admin/terms/{term_id}/status")
+def update_academic_term_status(
+    term_id: int, data: AcademicTermStatusUpdate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    term = db.get(models.AcademicTerm, term_id)
+    if not term:
+        raise HTTPException(404, "Academic term not found")
+    term.status = data.status
+    db.commit()
+    db.refresh(term)
+    return academic_term_data(term)
+
+
+@router.get("/api/classes/{class_id}/terms")
+def class_academic_terms(
+    class_id: int, db: Session = Depends(get_db),
+    viewer: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    school_class = db.get(models.SchoolClass, class_id)
+    if not school_class:
+        raise HTTPException(404, "Class not found")
+    if viewer.role == "teacher" and not db.scalar(select(models.TeacherClassAssignment.id).where(
+        models.TeacherClassAssignment.class_id == class_id,
+        models.TeacherClassAssignment.teacher_id == viewer.id
+    )):
+        raise HTTPException(403, "You are not assigned to this class")
+    terms = db.scalars(select(models.AcademicTerm).where(
+        models.AcademicTerm.school_id == school_class.school_id,
+        models.AcademicTerm.academic_year == school_class.academic_year
+    ).order_by(models.AcademicTerm.term_number)).all()
+    return [academic_term_data(term) for term in terms]
+
+
+@router.get("/api/classes/{class_id}/terms/{term_id}/reports")
+def class_term_performance_report(
+    class_id: int, term_id: int, db: Session = Depends(get_db),
+    viewer: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    school_class = db.get(models.SchoolClass, class_id)
+    term = db.get(models.AcademicTerm, term_id)
+    if not school_class or not term or term.school_id != school_class.school_id or term.academic_year != school_class.academic_year:
+        raise HTTPException(404, "Class or academic term not found")
+    if viewer.role == "teacher" and not db.scalar(select(models.TeacherClassAssignment.id).where(
+        models.TeacherClassAssignment.class_id == class_id,
+        models.TeacherClassAssignment.teacher_id == viewer.id
+    )):
+        raise HTTPException(403, "You are not assigned to this class")
+    student_ids = db.scalars(select(models.SchoolEnrollment.student_id).where(
+        models.SchoolEnrollment.class_id == class_id
+    )).all()
+    students = db.scalars(select(models.User).where(
+        models.User.id.in_(student_ids), models.User.is_active.is_(True)
+    )).all() if student_ids else []
+    subjects = db.scalars(select(models.TeacherClassAssignment.subject).where(
+        models.TeacherClassAssignment.class_id == class_id
+    ).distinct()).all()
+    subjects = [subject for subject in subjects if subject]
+    courses = db.scalars(select(models.Course).where(
+        models.Course.subject.in_(subjects)
+    )).all() if subjects else []
+    course_map = {course.id: course for course in courses}
+    attempts = db.scalars(select(models.QuizAttempt).where(
+        models.QuizAttempt.student_id.in_(student_ids),
+        models.QuizAttempt.course_id.in_(list(course_map)),
+        func.date(models.QuizAttempt.completed_at) >= term.start_date,
+        func.date(models.QuizAttempt.completed_at) <= term.end_date
+    )).all() if student_ids and course_map else []
+    attendance = db.scalars(select(models.AttendanceRecord).where(
+        models.AttendanceRecord.class_id == class_id,
+        models.AttendanceRecord.attendance_date >= term.start_date,
+        models.AttendanceRecord.attendance_date <= term.end_date
+    )).all()
+    scores = {student.id: [] for student in students}
+    statuses = {student.id: [] for student in students}
+    subject_scores = {}
+    for attempt in attempts:
+        if attempt.total:
+            value = attempt.score * 100 / attempt.total
+            scores[attempt.student_id].append(value)
+            subject_scores.setdefault(course_map[attempt.course_id].subject, []).append(value)
+    for record in attendance:
+        if record.student_id in statuses:
+            statuses[record.student_id].append(record.status)
+    learners = []
+    for student in students:
+        marks = scores[student.id]
+        days = statuses[student.id]
+        learners.append({
+            "student_id": student.id, "student_name": student.full_name,
+            "quiz_attempts": len(marks),
+            "average_percentage": round(sum(marks) / len(marks), 1) if marks else None,
+            "attendance_records": len(days),
+            "attendance_percentage": round(sum(1 for x in days if x in {"present", "late"}) * 100 / len(days), 1) if days else None
+        })
+    ranked = sorted((x for x in learners if x["average_percentage"] is not None),
+                    key=lambda x: (-x["average_percentage"], x["student_name"].lower()))
+    for rank, row in enumerate(ranked, 1):
+        row["rank"] = rank
+    for row in learners:
+        row.setdefault("rank", None)
+    all_marks = [mark for values in scores.values() for mark in values]
+    total_attendance = sum(len(values) for values in statuses.values())
+    present = sum(sum(1 for x in values if x in {"present", "late"}) for values in statuses.values())
+    return {
+        "class": {"id": school_class.id, "name": school_class.name, "stream": school_class.stream,
+                  "academic_year": school_class.academic_year},
+        "term": academic_term_data(term),
+        "summary": {"students": len(students), "quiz_attempts": len(all_marks),
+                    "class_average_percentage": round(sum(all_marks) / len(all_marks), 1) if all_marks else None,
+                    "attendance_records": total_attendance,
+                    "attendance_percentage": round(present * 100 / total_attendance, 1) if total_attendance else None},
+        "subject_performance": [{"subject": key, "attempts": len(values),
+                                 "average_percentage": round(sum(values) / len(values), 1)}
+                                for key, values in sorted(subject_scores.items())],
+        "learners": sorted(learners, key=lambda x: (x["rank"] is None, x["rank"] or 10**9, x["student_name"].lower()))
+    }
+
+
 @router.get("/api/classes/{class_id}/reports")
 def class_performance_report(
     class_id: int,
