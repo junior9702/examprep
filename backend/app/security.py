@@ -1,10 +1,25 @@
 from datetime import datetime, timedelta, timezone
+import logging
 import jwt
 from pwdlib import PasswordHash
 from .config import settings
 
 password_hash = PasswordHash.recommended()
 ALGORITHM = "HS256"
+logger = logging.getLogger(__name__)
+
+def decode_access_token(token: str) -> dict:
+    try:
+        return jwt.decode(token, settings.jwt_secret, algorithms=[ALGORITHM])
+    except jwt.ExpiredSignatureError:
+        logger.warning("JWT validation failed: expired token")
+        raise
+    except jwt.InvalidTokenError as exc:
+        logger.warning("JWT validation failed: %s", type(exc).__name__)
+        raise
+    except Exception as exc:
+        logger.exception("Unexpected JWT validation error: %s", type(exc).__name__)
+        raise
 
 def hash_password(password: str) -> str:
     return password_hash.hash(password)
