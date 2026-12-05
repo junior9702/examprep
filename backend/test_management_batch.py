@@ -148,6 +148,17 @@ with TestClient(app) as client:
     check(question_response.status_code == 201, "Teacher creates question")
     question_id = question_response.json()["id"]
 
+    review_response = client.get(
+        f"/api/admin/courses/{course_id}/review",
+        headers=admin_headers
+    )
+    check(
+        review_response.status_code == 200
+        and any(item["id"] == lesson_id for item in review_response.json()["lessons"])
+        and any(item["id"] == question_id for item in review_response.json()["questions"]),
+        "Administrator can review teacher lesson and question drafts"
+    )
+
     question_publish = client.patch(
         f"/api/admin/questions/{question_id}/publish",
         headers=admin_headers
