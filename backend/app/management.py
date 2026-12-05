@@ -1122,6 +1122,89 @@ def school_exam_results(class_id: int, exam_id: int, db: Session = Depends(get_d
             "results":ranked,"published":exam.status == "published"}
 
 
+def published_exam_result_for_student(exam_id: int, student_id: int, db: Session):
+    exam = db.get(models.SchoolExam, exam_id)
+    if not exam or exam.status != "published":
+        raise HTTPException(404, "Published examination result not found")
+    enrolled = db.scalar(select(models.SchoolEnrollment.id).where(
+        models.SchoolEnrollment.class_id == exam.class_id,
+        models.SchoolEnrollment.student_id == student_id
+    ))
+    if not enrolled:
+        raise HTTPException(404, "Published examination result not found")
+    papers = db.scalars(select(models.ExamPaper).where(
+        models.ExamPaper.exam_id == exam_id, models.ExamPaper.status == "approved"
+    ).order_by(models.ExamPaper.subject, models.ExamPaper.paper_name)).all()
+    totals = {}
+    total_score = total_max = 0
+    for paper in papers:
+        subject = totals.setdefault(paper.subject, {"subject": paper.subject, "score": 0, "max_marks": 0, "papers": []})
+        mark = db.scalar(select(models.ExamMark).where(models.ExamMark.paper_id == paper.id, models.ExamMark.student_id == student_id))
+        score = mark.score if mark else 0
+        subject["score"] += score
+        subject["max_marks"] += paper.max_marks
+        subject["papers"].append({"paper": paper.paper_name, "date": paper.exam_date, "score": score, "max_marks": paper.max_marks, "comment": mark.teacher_comment if mark else ""})
+        total_score += score
+        total_max += paper.max_marks
+    classmates = db.scalars(select(models.User).join(models.SchoolEnrollment, models.SchoolEnrollment.student_id == models.User.id).where(
+        models.SchoolEnrollment.class_id == exam.class_id, models.User.role == "student", models.User.is_active.is_(True)
+    )).all()
+    ranked = []
+    for learner in classmates:
+        score = 0
+        maximum = 0
+        for paper in papers:
+            mark = db.scalar(select(models.ExamMark.score).where(models.ExamMark.paper_id == paper.id, models.ExamMark.student_id == learner.id))
+            if mark is not None:
+                score += mark
+            maximum += paper.max_marks
+        ranked.append((learner.id, round(score * 100 / maximum, 1) if maximum else None))
+    ranked.sort(key=lambda item: (item[1] is None, -(item[1] or 0), item[0]))
+    position = next((index for index, item in enumerate(ranked, 1) if item[0] == student_id), None)
+    student = db.get(models.User, student_id)
+    school_class = db.get(models.SchoolClass, exam.class_id)
+    school = db.get(models.School, school_class.school_id) if school_class else None
+    percentage = round(total_score * 100 / total_max, 1) if total_max else None
+    return {"exam": exam_data(exam), "student": {"id": student.id, "full_name": student.full_name},
+            "school": school.name if school else "", "class_name": school_class.name if school_class else "",
+            "stream": school_class.stream if school_class else "", "subjects": list(totals.values()),
+            "total_score": total_score, "total_max_marks": total_max, "percentage": percentage,
+            "class_position": position if percentage is not None else None, "class_size": len(classmates),
+            "grade": None, "published": True}
+
+@router.get("/api/student/exams")
+def student_published_exams(db: Session = Depends(get_db), student: models.User = Depends(require_roles("student"))):
+    rows = db.execute(select(models.SchoolExam, models.SchoolClass).join(models.SchoolClass, models.SchoolClass.id == models.SchoolExam.class_id)
+        .join(models.SchoolEnrollment, models.SchoolEnrollment.class_id == models.SchoolClass.id)
+        .where(models.SchoolEnrollment.student_id == student.id, models.SchoolExam.status == "published")
+        .order_by(models.SchoolExam.start_date.desc())).all()
+    return [{"id": exam.id, "title": exam.title, "exam_type": exam.exam_type, "academic_year": exam.academic_year,
+             "start_date": exam.start_date, "end_date": exam.end_date, "class_id": school_class.id, "class_name": school_class.name}
+            for exam, school_class in rows]
+
+@router.get("/api/student/exams/{exam_id}/result")
+def student_exam_result(exam_id: int, db: Session = Depends(get_db), student: models.User = Depends(require_roles("student"))):
+    return published_exam_result_for_student(exam_id, student.id, db)
+
+@router.get("/api/parent/students/{student_id}/exams")
+def parent_published_exams(student_id: int, db: Session = Depends(get_db), parent: models.User = Depends(require_roles("parent"))):
+    linked = db.scalar(select(models.ParentStudentLink.id).where(models.ParentStudentLink.parent_id == parent.id, models.ParentStudentLink.student_id == student_id))
+    if not linked:
+        raise HTTPException(404, "Linked student not found")
+    rows = db.execute(select(models.SchoolExam, models.SchoolClass).join(models.SchoolClass, models.SchoolClass.id == models.SchoolExam.class_id)
+        .join(models.SchoolEnrollment, models.SchoolEnrollment.class_id == models.SchoolClass.id)
+        .where(models.SchoolEnrollment.student_id == student_id, models.SchoolExam.status == "published")
+        .order_by(models.SchoolExam.start_date.desc())).all()
+    return [{"id": exam.id, "title": exam.title, "exam_type": exam.exam_type, "academic_year": exam.academic_year,
+             "start_date": exam.start_date, "end_date": exam.end_date, "class_id": school_class.id, "class_name": school_class.name}
+            for exam, school_class in rows]
+
+@router.get("/api/parent/students/{student_id}/exams/{exam_id}/result")
+def parent_exam_result(student_id: int, exam_id: int, db: Session = Depends(get_db), parent: models.User = Depends(require_roles("parent"))):
+    linked = db.scalar(select(models.ParentStudentLink.id).where(models.ParentStudentLink.parent_id == parent.id, models.ParentStudentLink.student_id == student_id))
+    if not linked:
+        raise HTTPException(404, "Published examination result not found")
+    return published_exam_result_for_student(exam_id, student_id, db)
 class AcademicTermCreate(BaseModel):
     academic_year: str = Field(min_length=4, max_length=12)
     term_number: int = Field(ge=1, le=3)
