@@ -167,3 +167,8 @@
 .notice.warning{background:#fff7e8;border:1px solid #f0d9a8;color:#78520b;border-radius:10px;padding:13px 15px;line-height:1.5}
 #wellbeing-report-form,#wellbeing-note-form{display:grid;gap:12px}
 #wellbeing-report-form .muted{font-size:12px;color:#667985}
+
+
+.cbc-outcome-form{display:grid;gap:12px;padding:14px 0;border-bottom:1px solid var(--line,#e5eaef)}
+.cbc-outcome-form textarea,#cbc-assessment-form textarea{min-height:96px;resize:vertical}
+#cbc-assessment-form{display:grid;gap:13px}
