@@ -325,6 +325,37 @@ with TestClient(app) as client:
     check(school.status_code == 201, "Administrator creates a school")
     school_id = school.json()["id"]
 
+    grading_scale = client.put(
+        f"/api/admin/schools/{school_id}/grading-scale",
+        headers=admin_headers,
+        json={"bands": [
+            {"label": "D", "min_score": 0, "max_score": 59, "grade_point": 1},
+            {"label": "C", "min_score": 60, "max_score": 79, "grade_point": 2},
+            {"label": "B", "min_score": 80, "max_score": 89, "grade_point": 3},
+            {"label": "A", "min_score": 90, "max_score": 100, "grade_point": 4}
+        ]}
+    )
+    check(grading_scale.status_code == 200 and len(grading_scale.json()["bands"]) == 4,
+          "Administrator configures a complete school grading scale")
+    invalid_scale = client.put(
+        f"/api/admin/schools/{school_id}/grading-scale",
+        headers=admin_headers,
+        json={"bands": [
+            {"label": "D", "min_score": 0, "max_score": 50},
+            {"label": "A", "min_score": 60, "max_score": 100}
+        ]}
+    )
+    check(invalid_scale.status_code == 422, "Incomplete grading scales with score gaps are rejected")
+    denied_scale = client.put(
+        f"/api/admin/schools/{school_id}/grading-scale",
+        headers=student_headers,
+        json={"bands": [
+            {"label": "D", "min_score": 0, "max_score": 59},
+            {"label": "C", "min_score": 60, "max_score": 100}
+        ]}
+    )
+    check(denied_scale.status_code == 403, "Students cannot change school grading scales")
+
     duplicate_school = client.post(
         "/api/admin/schools", headers=admin_headers,
         json={"name": "Duplicate School", "code": "RONGO-TEST", "county": "Migori"}
@@ -444,6 +475,7 @@ with TestClient(app) as client:
         and card.json()["student"]["name"] == "Test Student"
         and card.json()["summary"]["average_percentage"] == 100.0
         and card.json()["summary"]["attendance_percentage"] == 100.0
+        and card.json()["subjects"][0]["grade"] == "A"
         and card.json()["approval"]["status"] == "not_saved",
         "Assigned teacher can generate learner report card with quiz and attendance summaries"
     )
