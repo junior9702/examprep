@@ -1259,8 +1259,9 @@ with TestClient(app) as client:
         stk_started = client.post(
             f"/api/fee-invoices/{fee_invoice_id}/mpesa/stk-push",
             headers=student_headers, json={"phone_number":"0712345678"})
-    check(stk_started.status_code == 202 and stk_started.json()["status"] == "queued",
-          "Learner can request an M-Pesa STK prompt for their own outstanding invoice")
+    check(stk_started.status_code == 202 and stk_started.json().get("status") == "queued",
+          "Learner can request an M-Pesa STK prompt for their own outstanding invoice: "
+          + str(stk_started.status_code) + " " + stk_started.text)
     with SessionLocal() as db:
         stk_attempt = db.scalar(select(models.SchoolFeePaymentAttempt).where(
             models.SchoolFeePaymentAttempt.invoice_id == fee_invoice_id))
