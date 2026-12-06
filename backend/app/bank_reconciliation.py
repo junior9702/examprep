@@ -162,29 +162,29 @@ async def import_bank_statement(school_id: int, account_id: int,
             continue
         seen.add(ref)
         reference_text = " ".join((ref, desc, narration))
-            invoice = invoice_from_reference(reference_text, school_id, db)
-            if invoice:
-                invoice_id = invoice.id
-                remaining = balance(invoice, db)
-                if amount <= remaining and remaining > 0:
-                    payment = models.StudentFeePayment(
-                        school_id=school_id, invoice_id=invoice.id,
-                        receipt_number=f"BANK-{account_id}-{re.sub(r'[^A-Za-z0-9]', '', ref)[:42]}",
-                        amount_kes=amount, payment_method="bank",
-                        transaction_reference=ref,
-                        payer_name="", notes=f"Imported from {account.bank_name} statement",
-                        received_by=user.id)
-                    db.add(payment)
-                    db.flush()
-                    payment_id = payment.id
-                    status, note = "matched", "Automatically matched using the exact ExamPrep invoice reference"
-                    matched += 1
-                else:
-                    status, note = "review", "Deposit exceeds the outstanding balance or invoice is already paid"
-                    review += 1
+        invoice = invoice_from_reference(reference_text, school_id, db)
+        if invoice:
+            invoice_id = invoice.id
+            remaining = balance(invoice, db)
+            if amount <= remaining and remaining > 0:
+                payment = models.StudentFeePayment(
+                    school_id=school_id, invoice_id=invoice.id,
+                    receipt_number=f"BANK-{account_id}-{re.sub(r'[^A-Za-z0-9]', '', ref)[:42]}",
+                    amount_kes=amount, payment_method="bank",
+                    transaction_reference=ref,
+                    payer_name="", notes=f"Imported from {account.bank_name} statement",
+                    received_by=user.id)
+                db.add(payment)
+                db.flush()
+                payment_id = payment.id
+                status, note = "matched", "Automatically matched using the exact ExamPrep invoice reference"
+                matched += 1
             else:
+                status, note = "review", "Deposit exceeds the outstanding balance or invoice is already paid"
                 review += 1
-                status, note = "unmatched", "No exact ExamPrep invoice reference found; administrator review required"
+        else:
+            review += 1
+            status, note = "unmatched", "No exact ExamPrep invoice reference found; administrator review required"
         db.add(models.BankStatementTransaction(
             import_id=batch.id, school_id=school_id, bank_account_id=account_id,
             transaction_reference=ref, transaction_date=date_value,
