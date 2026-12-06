@@ -40,14 +40,14 @@ class StkPushRequest(BaseModel):
 
 
 def _phone(value: str) -> str:
-    digits = re.sub(r"\\D", "", value or "")
+    digits = re.sub(r"\D", "", value or "")
     if digits.startswith("0") and len(digits) == 10:
         digits = "254" + digits[1:]
     elif digits.startswith("7") or digits.startswith("1"):
         digits = "254" + digits
     elif digits.startswith("254") and len(digits) == 12:
         pass
-    if not re.fullmatch(r"254[17]\\d{8}", digits):
+    if not re.fullmatch(r"254[17]\d{8}", digits):
         raise HTTPException(422, "Enter a valid Kenyan M-Pesa number, for example 0712345678")
     return digits
 
