@@ -825,3 +825,35 @@ class SchoolAdminMembership(Base):
     assigned_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     __table_args__ = (UniqueConstraint("school_id", "user_id"),)
+
+class BankStatementImport(Base):
+    __tablename__ = "bank_statement_imports"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    bank_account_id: Mapped[int] = mapped_column(ForeignKey("school_bank_accounts.id"), index=True)
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    filename: Mapped[str] = mapped_column(String(255))
+    total_rows: Mapped[int] = mapped_column(Integer, default=0)
+    matched_rows: Mapped[int] = mapped_column(Integer, default=0)
+    review_rows: Mapped[int] = mapped_column(Integer, default=0)
+    duplicate_rows: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+class BankStatementTransaction(Base):
+    __tablename__ = "bank_statement_transactions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    import_id: Mapped[int] = mapped_column(ForeignKey("bank_statement_imports.id"), index=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    bank_account_id: Mapped[int] = mapped_column(ForeignKey("school_bank_accounts.id"), index=True)
+    transaction_reference: Mapped[str] = mapped_column(String(120))
+    transaction_date: Mapped[str] = mapped_column(String(40), default="")
+    description: Mapped[str] = mapped_column(String(500), default="")
+    narration: Mapped[str] = mapped_column(String(500), default="")
+    amount_kes: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(24), default="unmatched", index=True)
+    matched_invoice_id: Mapped[int | None] = mapped_column(ForeignKey("student_fee_invoices.id"), nullable=True, index=True)
+    student_payment_id: Mapped[int | None] = mapped_column(ForeignKey("student_fee_payments.id"), nullable=True)
+    review_note: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("bank_account_id", "transaction_reference"),)
