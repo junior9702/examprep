@@ -761,3 +761,20 @@ class StudentFeePayment(Base):
     notes: Mapped[str] = mapped_column(String(1000), default="")
     received_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, index=True)
+
+
+class SchoolPaymentChannel(Base):
+    __tablename__ = "school_payment_channels"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), unique=True, index=True)
+    provider: Mapped[str] = mapped_column(String(24), default="payhero")
+    account_type: Mapped[str] = mapped_column(String(16), default="paybill")
+    account_number: Mapped[str] = mapped_column(String(40))
+    account_reference: Mapped[str] = mapped_column(String(80), default="")
+    channel_id: Mapped[int] = mapped_column(Integer)
+    credential_key: Mapped[str] = mapped_column(String(48))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    configured_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
+    __table_args__ = (UniqueConstraint("credential_key", "channel_id"),)
