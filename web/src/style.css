@@ -505,3 +505,67 @@ tr:last-child td{border-bottom:0}
 @media(max-width:1050px){.dashboard-action-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-hero-art{width:190px;flex-basis:190px}}
 @media(max-width:700px){.dashboard-hero{min-height:175px;padding:23px 21px;border-radius:18px}.dashboard-hero-art{width:110px;height:125px;flex-basis:110px;opacity:.8}.hero-art-mark{width:57px;height:57px;border-radius:18px;font-size:20px}.orb-a{width:120px;height:75px}.orb-b{width:95px;height:115px}.hero-art-caption{font-size:6px;letter-spacing:1px}.dashboard-date{margin-bottom:12px}.dashboard-hero h2{font-size:25px}.dashboard-hero-copy>p:last-child{font-size:11px}.dashboard-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:14px 0 24px}.dashboard-metrics .stat-card{padding:14px}.dashboard-metrics .stat-card strong{font-size:23px}.dashboard-action-grid{grid-template-columns:1fr 1fr;gap:9px}.dashboard-action{min-height:80px;padding:11px;gap:9px}.dashboard-action-icon{width:35px;height:35px;flex-basis:35px;font-size:16px}.dashboard-action b{font-size:11px}.dashboard-action small{font-size:9px}.dashboard-action>i{display:none}.dashboard-focus{padding:16px}.dashboard-section-title h2{font-size:17px}.dashboard-tip{align-items:flex-start;flex-wrap:wrap}.dashboard-tip .secondary{margin-left:48px}}
 @media(max-width:420px){.dashboard-hero-art{display:none}.dashboard-action-grid{grid-template-columns:1fr}.dashboard-action{min-height:70px}.dashboard-task{gap:9px}.dashboard-task .secondary{padding:6px 8px}}
+
+
+/* Teacher studio and attendance command centre */
+.workspace-hero{display:flex;align-items:center;justify-content:space-between;gap:25px;position:relative;overflow:hidden;padding:28px 32px;border-radius:21px;color:#fff;background:linear-gradient(112deg,#17234f,#2c448d 58%,#4b67cf);box-shadow:0 16px 38px #27386e20}
+.workspace-hero:after{content:"";position:absolute;width:300px;height:300px;right:7%;top:-190px;border:1px solid #ffffff25;border-radius:50%;box-shadow:0 0 0 28px #ffffff08,0 0 0 58px #ffffff06}
+.workspace-hero>div:first-child{position:relative;z-index:1;max-width:730px}
+.workspace-hero .eyebrow{margin:0 0 9px;color:#aebfff;font-size:9px;font-weight:850;letter-spacing:1.7px}
+.workspace-hero h2{margin:0;color:#fff;font-size:clamp(23px,2.5vw,32px);font-weight:850;letter-spacing:-.9px;line-height:1.2}
+.workspace-hero p:not(.eyebrow){max-width:650px;margin:10px 0 0;color:#d4dcfa;font-size:12px;line-height:1.7}
+.workspace-hero-icon{display:grid;place-items:center;z-index:1;width:76px;height:76px;flex:0 0 76px;border:1px solid #ffffff45;border-radius:23px;background:#ffffff17;color:#fff;font-size:30px;box-shadow:0 12px 30px #0b164b35;transform:rotate(-7deg)}
+.workspace-hero-pills{display:flex;flex-wrap:wrap;gap:7px;margin-top:17px}
+.workspace-hero-pills span{padding:6px 10px;border:1px solid #ffffff32;border-radius:30px;background:#ffffff12;color:#e3e9ff;font-size:9px;font-weight:700}
+.workspace-stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0 26px}
+.workspace-stat-grid article{display:grid;gap:6px;min-width:0;padding:16px 17px;border:1px solid #e8ebf4;border-radius:14px;background:#fff;box-shadow:0 6px 18px #27386e08}
+.workspace-stat-grid article span{color:#79839a;font-size:10px;font-weight:700}
+.workspace-stat-grid article b{color:#26345b;font-size:25px;font-weight:850;letter-spacing:-.7px}
+.workspace-stat-grid article small{color:#9aa2b4;font-size:9px;line-height:1.45}
+.workspace-section{margin:24px 0;padding:22px;border:1px solid #e7eaf3;border-radius:17px;background:#fff;box-shadow:0 7px 22px #27386e07}
+.workspace-section-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:15px;margin-bottom:17px}
+.workspace-section-heading .eyebrow{margin:0 0 6px;color:#6577d0;font-size:9px;font-weight:850;letter-spacing:1.6px}
+.workspace-section-heading h3{margin:0;color:#273455;font-size:19px;font-weight:850;letter-spacing:-.4px}
+.workspace-section-heading p{margin:5px 0 0;color:#8a94a9;font-size:10px;line-height:1.6}
+.workspace-status{padding:7px 10px;border-radius:30px;background:#eef1ff;color:#5268ca;font-size:9px;font-weight:800;white-space:nowrap}
+.workspace-empty{display:flex;align-items:center;gap:14px;padding:18px;border:1px dashed #ccd5e7;border-radius:13px;background:#f9faff}
+.workspace-empty>span{display:grid;place-items:center;width:43px;height:43px;flex:0 0 43px;border-radius:14px;background:#e9edff;color:#5168ce;font-size:20px}
+.workspace-empty b{color:#34405f;font-size:12px}
+.workspace-empty p{margin:4px 0 0;color:#8791a6;font-size:10px;line-height:1.6}
+.workspace-filter-panel{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(170px,1fr) auto;align-items:end;gap:12px;padding:15px;border:1px solid #edf0f6;border-radius:13px;background:#f9faff}
+.workspace-filter-panel label{display:grid;gap:6px;color:#68738c;font-size:10px;font-weight:750}
+.workspace-filter-panel select,.workspace-filter-panel input{width:100%;min-height:40px;padding:9px 11px;border:1px solid #dfe4ef;border-radius:9px;background:#fff;color:#35415f;font-size:11px}
+.workspace-filter-panel .primary{min-height:40px;white-space:nowrap}
+.attendance-progress{height:7px;overflow:hidden;margin:-5px 0 15px;border-radius:30px;background:#edf0f7}
+.attendance-progress span{display:block;height:100%;border-radius:30px;background:linear-gradient(90deg,#19a98f,#6ad5bd);transition:width .2s}
+.attendance-entry{padding:12px 0;border-top:1px solid #edf0f6}
+.attendance-row{display:grid;grid-template-columns:minmax(190px,1.1fr) minmax(115px,.45fr) minmax(150px,.8fr) auto auto;align-items:center;gap:9px}
+.attendance-student{display:flex;align-items:center;gap:10px;min-width:0}
+.attendance-avatar{display:grid;place-items:center;width:35px;height:35px;flex:0 0 35px;border-radius:11px;background:#edf0ff;color:#4d63c8;font-size:12px;font-weight:850}
+.attendance-student>div{display:grid;gap:4px;min-width:0}
+.attendance-student b{overflow:hidden;color:#34405f;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.attendance-student small{overflow:hidden;color:#929bad;font-size:9px;text-overflow:ellipsis;white-space:nowrap}
+.attendance-row select,.attendance-row input{width:100%;min-width:0;min-height:35px;padding:7px 9px;border:1px solid #e1e6ef;border-radius:8px;background:#fff;color:#46516b;font-size:10px}
+.attendance-row button{padding:8px 10px;font-size:9px;white-space:nowrap}
+.teacher-course-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.teacher-course-card{min-width:0;padding:18px;border:1px solid #e8ebf3;border-radius:15px;background:linear-gradient(145deg,#fff,#fbfcff);box-shadow:0 6px 18px #27386e08}
+.teacher-course-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:13px}
+.teacher-course-number{color:#c2c9da;font-size:11px;font-weight:900;letter-spacing:1px}
+.teacher-course-category{padding:6px 9px;border-radius:30px;background:#edf0ff;color:#5268c9;font-size:9px;font-weight:800}
+.teacher-course-card h3{margin:0;color:#273455;font-size:17px;font-weight:850}
+.teacher-course-card h4{margin:5px 0 0;color:#68749a;font-size:12px;font-weight:750}
+.teacher-course-card>p{min-height:34px;margin:9px 0 15px;color:#8993a8;font-size:10px;line-height:1.6}
+.teacher-course-actions{display:grid;gap:8px}
+.teacher-authoring{overflow:hidden;border:1px solid #e8ebf3;border-radius:10px;background:#fff}
+.teacher-authoring summary{display:flex;align-items:center;gap:8px;padding:11px 12px;color:#3d4c79;font-size:10px;font-weight:800;cursor:pointer;list-style:none}
+.teacher-authoring summary::-webkit-details-marker{display:none}
+.teacher-authoring summary>span{display:grid;place-items:center;width:21px;height:21px;border-radius:7px;background:#edf0ff;color:#5268c9;font-size:15px}
+.teacher-authoring[open] summary{border-bottom:1px solid #edf0f6;background:#fafbff}
+.teacher-authoring-form{display:grid;gap:10px;padding:13px}
+.teacher-authoring-form label{display:grid;gap:5px;color:#66718a;font-size:10px;font-weight:700}
+.teacher-authoring-form input,.teacher-authoring-form select,.teacher-authoring-form textarea{width:100%;min-width:0;padding:9px 10px;border:1px solid #dfe4ee;border-radius:8px;background:#fff;color:#35415e;font:inherit;font-size:10px}
+.teacher-authoring-form textarea{resize:vertical;line-height:1.55}
+.teacher-authoring-form .question-option-grid{gap:8px}
+.teacher-authoring-form .primary{justify-self:start;padding:9px 13px;font-size:10px}
+@media(max-width:1000px){.workspace-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.attendance-row{grid-template-columns:minmax(150px,1fr) minmax(100px,.5fr) minmax(130px,.8fr)}.attendance-row button{justify-self:start}.teacher-course-grid{grid-template-columns:1fr}}
+@media(max-width:650px){.workspace-hero{padding:22px 19px;border-radius:17px}.workspace-hero-icon{width:55px;height:55px;flex-basis:55px;border-radius:17px;font-size:23px}.workspace-hero h2{font-size:23px}.workspace-stat-grid{gap:8px;margin:12px 0 20px}.workspace-stat-grid article{padding:13px}.workspace-stat-grid article b{font-size:22px}.workspace-section{padding:15px;margin:18px 0}.workspace-filter-panel{grid-template-columns:1fr}.workspace-filter-panel .primary{width:100%}.attendance-row{grid-template-columns:1fr 1fr;gap:8px}.attendance-student{grid-column:1/-1}.attendance-row input{grid-column:1/-1}.attendance-row button{width:100%}.workspace-section-heading{align-items:flex-start}.teacher-course-card{padding:14px}}
