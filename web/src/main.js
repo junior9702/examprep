@@ -730,18 +730,77 @@ function payrollWorkspace() {
     '<div class="panel"><h3>Payroll history</h3>'+(runs.length?runs.map(x=>'<div class="user-row"><div><b>'+esc(x.period_label)+'</b><small>'+x.staff_count+' staff · Gross '+money(x.gross_total_kes)+' · Deductions '+money(x.deductions_total_kes)+' · Net '+money(x.net_total_kes)+'</small></div><span class="pill">'+esc(x.status)+'</span><button class="secondary" data-payroll-view="'+x.id+'">View</button></div>').join(""):'<p class="muted">No payroll runs yet.</p>')+'</div>'+
     (selected?'<div class="panel" id="payroll-run-detail"><div class="section-heading"><div><h3>'+esc(selected.period_label)+' payroll</h3><p>'+esc(selected.status)+' · '+selected.staff_count+' staff</p></div>'+(selected.status==="draft"?'<button class="primary" data-payroll-approve="'+selected.id+'">Approve payroll</button>':'<span class="pill">Approved</span>')+'</div><div class="stats-grid">'+statCard("Gross",money(selected.gross_total_kes))+statCard("Deductions",money(selected.deductions_total_kes))+statCard("Net pay",money(selected.net_total_kes))+'</div>'+(selected.payslips||[]).map(x=>'<div class="user-row"><div><b>'+esc(x.staff_name)+'</b><small>Basic '+money(x.basic_salary_kes)+' · Allowances '+money(x.allowances_kes)+' · Deductions '+money(x.deductions_kes)+'</small></div><b>'+money(x.net_pay_kes)+'</b></div>').join("")+'</div>':'');
 }
-function render() {
+
+function dashboardAction(icon, title, description, target, tone = "blue") {
+  return '<button class="dashboard-action ' + tone + '" data-tab="' + esc(target) + '"><span class="dashboard-action-icon">' + icon + '</span><span><b>' + esc(title) + '</b><small>' + esc(description) + '</small></span><i aria-hidden="true">→</i></button>';
+}
+
+function dashboardWorkspace() {
+  const firstName = esc((user.full_name || "there").trim().split(/\\s+/)[0]);
+  const role = user.role;
+  const isStudent = role === "student";
+  const isTeacher = role === "teacher";
+  const isParent = role === "parent";
+  const isSchoolAdmin = role === "school_admin";
+  const isPlatformAdmin = role === "administrator";
+  if (isParent) return parentWorkspace();
+
+  const today = new Date().toLocaleDateString(undefined, { weekday:"long", month:"long", day:"numeric" });
+  let intro = "", metrics = "", actions = "", focus = "";
+  if (isStudent) {
+    intro = "Your learning journey, one focused step at a time.";
+    metrics = statCard("Lessons completed", state.stats.completed_lessons) +
+      statCard("Quiz attempts", state.stats.quiz_attempts) +
+      statCard("Average score", state.stats.average_percentage == null ? "—" : state.stats.average_percentage + "%");
+    actions = dashboardAction("▤","Continue learning","Open your lessons and course progress","learning","blue") +
+      dashboardAction("✎","Practice questions","Build confidence with another attempt","practice","teal") +
+      dashboardAction("◷","Study planner","Organise your revision time","study-plan","violet") +
+      dashboardAction("▣","My assignments","Review tasks and due dates","assignments","amber");
+    const pending = (state.assignments || []).filter(x => !x.submitted);
+    focus = '<section class="dashboard-focus"><div class="dashboard-section-title"><div><span class="eyebrow">YOUR NEXT TASKS</span><h2>Assignments to work on</h2><p>Stay ahead of your due dates.</p></div><button class="link-button" data-tab="assignments">View all →</button></div>' +
+      (pending.length ? pending.slice(0,3).map(x => '<div class="dashboard-task"><span class="dashboard-task-mark">▣</span><div><b>' + esc(x.title) + '</b><small>' + (x.due_at ? 'Due ' + esc(new Date(x.due_at).toLocaleDateString()) : 'No due date') + '</small></div><button class="secondary" data-tab="assignments">Open</button></div>').join("") : '<div class="dashboard-empty"><span>✓</span><div><b>You’re all caught up</b><p>No pending assignments at the moment. Use the time to practise or review a lesson.</p></div></div>');
+  } else if (isTeacher) {
+    intro = "Your teaching day at a glance. Focus on the learners and tasks that need your attention.";
+    metrics = statCard("Assignments created", state.stats.assignments) +
+      statCard("Submissions received", state.stats.submissions) +
+      statCard("Awaiting grading", state.stats.pending_grading);
+    actions = dashboardAction("▤","Teaching workspace","Prepare lessons and learning activities","teaching","blue") +
+      dashboardAction("✓","Take attendance","Record today's class attendance","attendance","teal") +
+      dashboardAction("✎","Assignments","Create tasks and review submissions","assignments","violet") +
+      dashboardAction("▦","Examinations","Manage papers, marks and results","exams","amber");
+    focus = '<section class="dashboard-focus"><div class="dashboard-section-title"><div><span class="eyebrow">TEACHING WORKFLOW</span><h2>Keep your classes moving</h2><p>Open the workspace for the next part of your teaching workflow.</p></div></div><div class="dashboard-tip"><span>✦</span><div><b>Make time for feedback</b><p>Review submissions awaiting grading and give learners clear next steps.</p></div><button class="secondary" data-tab="assignments">Review work</button></div></section>';
+  } else if (isSchoolAdmin || isPlatformAdmin) {
+    intro = isSchoolAdmin ? "A clear view of your school's learning and operations." : "Monitor the platform and manage school access from one workspace.";
+    metrics = statCard("User accounts", state.stats.users) +
+      statCard("Courses", state.stats.courses) +
+      statCard("Lessons", state.stats.lessons) +
+      (isSchoolAdmin ? statCard("Assignments", state.stats.assignments) : statCard("Schools available", (state.schools || []).length));
+    actions = isSchoolAdmin
+      ? dashboardAction("▦","School management","Classes, learners and school records","schools","blue") +
+        dashboardAction("◷","Attendance","Monitor class attendance","attendance","teal") +
+        dashboardAction("▤","Fees & finance","Charges, payments and reconciliation","finance","violet") +
+        dashboardAction("♙","Staff & HR","Staff records and recruitment","hr","amber") +
+        dashboardAction("▧","Academic reports","Review learner and class performance","reports","blue") +
+        dashboardAction("▣","Timetable","Coordinate the school schedule","timetable","teal")
+      : dashboardAction("⌂","School management","Review schools and their records","schools","blue") +
+        dashboardAction("♙","Platform users","Manage user accounts and access","people","teal") +
+        dashboardAction("▤","School onboarding","Review new school applications","schools","violet") +
+        dashboardAction("▦","Examination analytics","Review platform academic insights","analytics","amber");
+    focus = '<section class="dashboard-focus"><div class="dashboard-section-title"><div><span class="eyebrow">WORKSPACE OVERVIEW</span><h2>' + (isSchoolAdmin ? 'School operations' : 'Platform administration') + '</h2><p>' + (isSchoolAdmin ? 'Choose an operational area to review, update or take action.' : 'Keep school access, users and academic services organised.') + '</p></div></div><div class="dashboard-tip"><span>✦</span><div><b>Start with what needs attention</b><p>Use the shortcuts above to review current records. Figures on this page come from the connected account data.</p></div></div></section>';
+  } else {
+    intro = "Welcome to your ExamPrep workspace.";
+    metrics = statCard("Assignments", state.stats.assignments) + statCard("Submissions", state.stats.submissions);
+    actions = dashboardAction("▤","Assignments","Open your learning workspace","assignments","blue");
+  }
+  return '<div class="dashboard-hero"><div class="dashboard-hero-copy"><span class="dashboard-date">' + esc(today) + '</span><p class="eyebrow">' + esc(roleName(role)).toUpperCase() + ' WORKSPACE</p><h2>Good day, ' + firstName + '<span>.</span></h2><p>' + intro + '</p></div><div class="dashboard-hero-art" aria-hidden="true"><div class="hero-orb orb-a"></div><div class="hero-orb orb-b"></div><div class="hero-art-mark">EP</div><div class="hero-art-caption">LEARN · PRACTISE · PROGRESS</div></div></div>' +
+    '<div class="dashboard-metrics">' + metrics + '</div>' +
+    '<section class="dashboard-quick"><div class="dashboard-section-title"><div><span class="eyebrow">QUICK ACCESS</span><h2>What would you like to do?</h2><p>Jump straight into the tools you use most.</p></div></div><div class="dashboard-action-grid">' + actions + '</div></section>' + focus;
+}
+\nfunction render() {
   if (!token || !user) return authView();
   let html = "";
   if (tab === "dashboard") {
-    if (user.role === "parent") { tab = "parent"; html = parentWorkspace(); }
-    else if (user.role === "student") html = '<div class="welcome"><div><p class="eyebrow">STUDENT SPACE</p><h2>Keep moving forward, ' + esc(user.full_name.split(" ")[0]) + '.</h2><p>Pick up where you left off and stay on top of your assignments.</p></div><div class="welcome-symbol">✦</div></div><div class="stats-grid">' +
-      statCard("Lessons completed", state.stats.completed_lessons) + statCard("Quiz attempts", state.stats.quiz_attempts) + statCard("Average score", (state.stats.average_percentage || 0) + "%") + '</div><div class="section-heading"><h2>Recent assignments</h2><button class="link-button" data-tab="assignments">View all</button></div>' + (state.assignments.slice(0,3).map(assignmentCard).join("") || '<div class="empty">No assignments have been published yet.</div>');
-    else html = '<div class="welcome"><div><p class="eyebrow">' + esc(roleName(user.role)) + " SPACE</p><h2>Welcome, " + esc(user.full_name) + '.</h2><p>Manage learning resources and keep assignments moving.</p></div><div class="welcome-symbol">✦</div></div><div class="stats-grid">' +
-      statCard(user.role === "administrator" ? "Users" : "Assignments", user.role === "administrator" ? state.stats.users : state.stats.assignments) +
-      statCard(user.role === "administrator" ? "Courses" : "Submissions", user.role === "administrator" ? state.stats.courses : state.stats.submissions) +
-      statCard(user.role === "administrator" ? "Lessons" : "Awaiting grading", user.role === "administrator" ? state.stats.lessons : state.stats.pending_grading) +
-      '</div><div class="section-heading"><h2>Assignment workspace</h2></div>' + assignmentManager();
+    html = dashboardWorkspace();
   } else if (tab === "finance" && ["administrator","school_admin"].includes(user.role)) { html = schoolFinanceWorkspace();
   } else if (tab === "careers" && user.role === "teacher") { html = careerWorkspace();
   } else if (tab === "hr" && ["administrator","school_admin","teacher"].includes(user.role)) { html = schoolHrWorkspace();
