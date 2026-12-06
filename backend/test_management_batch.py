@@ -1388,5 +1388,32 @@ with TestClient(app) as client:
     check(student_admission_denied.status_code == 403,
           "Students cannot access administrative admission registers")
 
+
+    # Learner profile, previous education and guardian privacy.
+    admin_profile = client.get(f"/api/admin/students/{communication_student_id}/profile", headers=admin_headers)
+    check(admin_profile.status_code == 200 and admin_profile.json()["student"]["id"] == communication_student_id,
+          "Administrator can open a learner's consolidated profile")
+    saved_profile = client.put(f"/api/admin/students/{communication_student_id}/profile", headers=admin_headers,
+        json={"date_of_birth":"2012-04-12","gender":"female","national_student_number":"NEMIS-TEST-001",
+              "county_of_origin":"Migori","home_address":"Rongo","emergency_contact_name":"Guardian Name",
+              "emergency_contact_phone":"+254700000002"})
+    check(saved_profile.status_code == 200 and saved_profile.json()["profile"]["gender"] == "female",
+          "Administrator can save learner biodata and emergency contact details")
+    previous_school = client.post(f"/api/admin/students/{communication_student_id}/previous-schools",
+        headers=admin_headers, json={"school_name":"Former Primary School","county":"Migori",
+        "last_class":"Grade 6","start_year":2021,"end_year":2024,"leaving_reason":"Transition"})
+    check(previous_school.status_code == 201, "Administrator can record a learner's previous school")
+    student_profile = client.get("/api/student/profile", headers=student_headers)
+    check(student_profile.status_code == 200 and any(x["school_name"] == "Former Primary School"
+        for x in student_profile.json()["previous_schools"]),
+        "Learner can view their own academic profile")
+    parent_profile = client.get(f"/api/parent/students/{communication_student_id}/profile", headers=parent_headers)
+    check(parent_profile.status_code == 200 and parent_profile.json()["student"]["id"] == communication_student_id,
+          "Linked parent can view their learner's academic profile")
+    unrelated_parent_profile = client.get(f"/api/parent/students/{communication_student_id}/profile",
+        headers=headers(other_student_token))
+    check(unrelated_parent_profile.status_code in (403,404),
+          "Unlinked account cannot view a learner's academic profile")
+
     print("\\nALL MANAGEMENT API TESTS PASSED")
 temp_dir.cleanup()
