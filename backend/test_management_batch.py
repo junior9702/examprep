@@ -1571,6 +1571,26 @@ with TestClient(app) as client:
     student_interventions = client.get("/api/student/intervention-plans", headers=student_headers)
     check(student_interventions.status_code == 200 and student_interventions.json()[0]["activities"][0]["status"] == "completed",
           "Learner can track approved intervention activities")
+    review_record = client.post(f"/api/teacher/intervention-plans/{intervention_id}/reviews",
+        headers=teacher_headers, json={"meeting_date":date.today().isoformat(),"status":"completed",
+        "outcome":"improving","progress_summary":"Learner is applying fraction methods more confidently.",
+        "agreed_actions":"Continue twice-weekly guided practice.",
+        "next_review_date":(date.today()+timedelta(days=14)).isoformat()})
+    check(review_record.status_code == 201 and review_record.json()["outcome"] == "improving",
+          "Assigned teacher can record a completed intervention review meeting")
+    teacher_intervention_dashboard = client.get("/api/teacher/intervention-dashboard", headers=teacher_headers)
+    dashboard_plan = next((x for x in teacher_intervention_dashboard.json()["plans"] if x["id"] == intervention_id), None)
+    check(teacher_intervention_dashboard.status_code == 200 and dashboard_plan is not None
+          and dashboard_plan["reviews"][0]["outcome"] == "improving"
+          and teacher_intervention_dashboard.json()["summary"]["improving"] >= 1,
+          "Teacher dashboard includes review history and intervention outcome indicators")
+    intervention_options = client.get("/api/teacher/intervention-options", headers=teacher_headers)
+    check(intervention_options.status_code == 200 and any(x["id"] == communication_class_id for x in intervention_options.json()),
+          "Teacher class selector only lists assigned classes")
+    student_cannot_review = client.post(f"/api/teacher/intervention-plans/{intervention_id}/reviews",
+        headers=student_headers, json={"meeting_date":date.today().isoformat(),"status":"completed",
+        "outcome":"improving","progress_summary":"Not allowed"})
+    check(student_cannot_review.status_code == 403, "Learners cannot create staff review meeting records")
     unrelated_parent_intervention = client.get(f"/api/parent/students/{communication_student_id}/intervention-plans",
         headers=headers(other_student_token))
     check(unrelated_parent_intervention.status_code in (403,404),
