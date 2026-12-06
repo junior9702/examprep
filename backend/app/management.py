@@ -659,7 +659,7 @@ def remove_school_administrator(school_id: int, user_id: int,
             restore_role = db.scalar(select(models.SchoolAdminMembership.previous_role).where(
             models.SchoolAdminMembership.user_id == user_id
         ).order_by(models.SchoolAdminMembership.created_at).limit(1)) or "teacher"
-        account.role = restore_role
+            account.role = restore_role
     db.commit()
     return {"school_id": school_id, "user_id": user_id, "is_active": False}
 
