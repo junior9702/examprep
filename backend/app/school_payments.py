@@ -1,6 +1,6 @@
 import os
 import re
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -28,10 +28,24 @@ def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bear
     return user
 
 
-def require_admin(user: models.User = Depends(current_user)):
-    if user.role != "administrator":
-        raise HTTPException(403, "Insufficient permissions")
-    return user
+def require_admin(request: Request, db: Session = Depends(get_db),
+                  user: models.User = Depends(current_user)):
+    if user.role == "administrator":
+        return user
+    if user.role == "school_admin":
+        school_id = request.path_params.get("school_id")
+        try:
+            school_id = int(school_id)
+        except (TypeError, ValueError):
+            school_id = None
+        if school_id is not None:
+            membership = db.scalar(select(models.SchoolAdminMembership).where(
+                models.SchoolAdminMembership.school_id == school_id,
+                models.SchoolAdminMembership.user_id == user.id,
+                models.SchoolAdminMembership.is_active.is_(True)))
+            if membership:
+                return user
+    raise HTTPException(403, "Insufficient permissions")
 
 
 class SchoolPaymentChannelUpdate(BaseModel):
