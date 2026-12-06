@@ -191,21 +191,9 @@ async function refresh() {
       }
       tab = "finance";
     } else if (role === "administrator") {
-      const [stats, users, courses, assignments, materials, schools, attendanceClasses, teacherLiveSessions, wellbeingCases] = await Promise.all([
-        request("/api/admin/overview"), request("/api/admin/users"), request("/api/admin/courses"),
-        request("/api/teacher/assignments"), request("/api/files?purpose=study_material"), request("/api/admin/schools"), request("/api/teacher/classes"), request("/api/teacher/live-sessions"), request("/api/admin/wellbeing/cases")
-      ]);
-      const gradingScales = {}, academicTerms = {}, cbcOutcomesBySchool = {};
-      await Promise.all(schools.map(async school => {
-        const [grading, terms] = await Promise.all([
-          request("/api/admin/schools/" + school.id + "/grading-scale").catch(() => ({bands:[]})),
-          request("/api/admin/schools/" + school.id + "/terms").catch(() => [])
-        ]);
-        gradingScales[school.id] = grading.bands || [];
-        academicTerms[school.id] = terms;
-        cbcOutcomesBySchool[school.id] = await request("/api/admin/schools/" + school.id + "/competencies").catch(() => []);
-      }));
-      Object.assign(state, { stats, users: users.users || [], courses, assignments, materials, schools, attendanceClasses, teacherLiveSessions, wellbeingCases, gradingScales, academicTerms, cbcOutcomesBySchool });
+      // Platform admin loads only the school registry; no school records or private content.
+      const schools = await request("/api/admin/schools");
+      Object.assign(state, { schools, stats: {}, users: [], courses: [], assignments: [], materials: [] });
     } else {
       state.error = "This dashboard is not available for the current account role.";
     }
