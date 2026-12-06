@@ -717,3 +717,47 @@ class LearnerInterventionReview(Base):
     next_review_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     reviewed_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+class SchoolFeeCharge(Base):
+    __tablename__ = "school_fee_charges"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    class_id: Mapped[int | None] = mapped_column(ForeignKey("school_classes.id"), nullable=True, index=True)
+    academic_year: Mapped[str] = mapped_column(String(12), index=True)
+    term_name: Mapped[str] = mapped_column(String(40), default="")
+    description: Mapped[str] = mapped_column(String(180))
+    amount_kes: Mapped[int] = mapped_column(Integer)
+    due_date: Mapped[date] = mapped_column(Date, index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("school_id", "class_id", "academic_year", "term_name", "description"),)
+
+
+class StudentFeeInvoice(Base):
+    __tablename__ = "student_fee_invoices"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    charge_id: Mapped[int] = mapped_column(ForeignKey("school_fee_charges.id"), index=True)
+    class_id: Mapped[int] = mapped_column(ForeignKey("school_classes.id"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    amount_kes: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default="unpaid", index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("charge_id", "student_id"),)
+
+
+class StudentFeePayment(Base):
+    __tablename__ = "student_fee_payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("student_fee_invoices.id"), index=True)
+    receipt_number: Mapped[str] = mapped_column(String(60), unique=True, index=True)
+    amount_kes: Mapped[int] = mapped_column(Integer)
+    payment_method: Mapped[str] = mapped_column(String(24), index=True)
+    transaction_reference: Mapped[str] = mapped_column(String(100), default="", index=True)
+    payer_name: Mapped[str] = mapped_column(String(160), default="")
+    notes: Mapped[str] = mapped_column(String(1000), default="")
+    received_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, index=True)
