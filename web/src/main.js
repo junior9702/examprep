@@ -189,7 +189,7 @@ async function refresh() {
         ]);
         Object.assign(state, { financeOptions, financeCharges, financeLedger, financePaymentChannel, financeBankAccounts: bankAccountsResult.accounts || [], financeBankReconciliation: bankReconciliationResult.transactions || [], financeWebhookEndpoints: webhookEndpointsResult.endpoints || [], financeWebhookEvents: webhookEventsResult.events || [] });
       }
-      tab = "finance";
+      tab = "dashboard";
     } else if (role === "administrator") {
       // Platform admin loads only the school registry; no school records or private content.
       const schools = await request("/api/admin/schools");
