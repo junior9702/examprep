@@ -1486,5 +1486,57 @@ with TestClient(app) as client:
     )
     check(student_documents_denied.status_code == 403, "Learner document registry is administrator-only")
 
+    # School-wide academic progress insights use approved term report snapshots only.
+    with SessionLocal() as db:
+        analytics_class = db.get(models.SchoolClass, communication_class_id)
+        analytics_year = analytics_class.academic_year
+        terms = []
+        for number, name in ((1, "Term One"), (2, "Term Two")):
+            term = db.scalar(select(models.AcademicTerm).where(
+                models.AcademicTerm.school_id == communication_school_id,
+                models.AcademicTerm.academic_year == analytics_year,
+                models.AcademicTerm.term_number == number
+            ))
+            if not term:
+                term = models.AcademicTerm(school_id=communication_school_id,
+                    academic_year=analytics_year, term_number=number, name=name,
+                    start_date=date(2026, number * 3 - 2, 1),
+                    end_date=date(2026, number * 3, 28), created_by=admin_id)
+                db.add(term); db.flush()
+            terms.append(term)
+        for term, average, attendance in ((terms[0], 62, 91), (terms[1], 44, 78)):
+            existing = db.scalar(select(models.TermReportCardRecord).where(
+                models.TermReportCardRecord.term_id == term.id,
+                models.TermReportCardRecord.class_id == communication_class_id,
+                models.TermReportCardRecord.student_id == communication_student_id))
+            if not existing:
+                db.add(models.TermReportCardRecord(term_id=term.id,
+                    class_id=communication_class_id, student_id=communication_student_id,
+                    snapshot_json=__import__("json").dumps({"summary":{"average_percentage":average,
+                        "attendance_percentage":attendance},"subjects":[{"subject":"Mathematics",
+                        "average_percentage":average}]}), status="approved", created_by=admin_id,
+                    updated_by=admin_id, approved_by=admin_id, approved_at=datetime.now(timezone.utc)))
+        db.commit()
+    school_insights = client.get(
+        f"/api/admin/schools/{communication_school_id}/examination-analytics", headers=admin_headers
+    )
+    check(school_insights.status_code == 200, "Administrator can generate school academic progress insights")
+    progress_data = school_insights.json().get("academic_progress", {})
+    check(len(progress_data.get("term_trends", [])) >= 2,
+          "School analytics compares approved academic term averages")
+    tracked = next((row for row in progress_data.get("learner_progress", [])
+                    if row["student_id"] == communication_student_id), None)
+    check(tracked is not None and tracked["change_from_previous_term"] == -18,
+          "Learner improvement tracker calculates change between approved terms")
+    flagged = next((row for row in progress_data.get("learners_needing_support", [])
+                    if row["student_id"] == communication_student_id), None)
+    check(flagged is not None and len(flagged["reasons"]) >= 2,
+          "Early-support indicators include low achievement and low attendance")
+    student_insights_denied = client.get(
+        f"/api/admin/schools/{communication_school_id}/examination-analytics", headers=student_headers
+    )
+    check(student_insights_denied.status_code == 403,
+          "Students cannot access school-wide academic analytics")
+
     print("\\nALL MANAGEMENT API TESTS PASSED")
 temp_dir.cleanup()
