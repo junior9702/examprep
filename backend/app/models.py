@@ -204,6 +204,36 @@ class SchoolEnrollment(Base):
     __table_args__ = (UniqueConstraint("class_id", "student_id"),)
 
 
+class StudentAdmissionRecord(Base):
+    __tablename__ = "student_admission_records"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    admission_number: Mapped[str] = mapped_column(String(40))
+    guardian_name: Mapped[str] = mapped_column(String(160), default="")
+    guardian_phone: Mapped[str] = mapped_column(String(32), default="")
+    admission_date: Mapped[date] = mapped_column(Date, default=date.today)
+    status: Mapped[str] = mapped_column(String(20), default="active", index=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (
+        UniqueConstraint("school_id", "admission_number"),
+        UniqueConstraint("school_id", "student_id"),
+    )
+
+
+class StudentClassTransfer(Base):
+    __tablename__ = "student_class_transfers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    admission_record_id: Mapped[int] = mapped_column(ForeignKey("student_admission_records.id"), index=True)
+    from_class_id: Mapped[int] = mapped_column(ForeignKey("school_classes.id"))
+    to_class_id: Mapped[int] = mapped_column(ForeignKey("school_classes.id"))
+    reason: Mapped[str] = mapped_column(String(500))
+    changed_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
 class TeacherClassAssignment(Base):
     __tablename__ = "teacher_class_assignments"
     id: Mapped[int] = mapped_column(primary_key=True)
