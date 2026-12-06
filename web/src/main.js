@@ -466,6 +466,38 @@ function interventionsWorkspace() {
   return html;
 }
 
+
+function kes(value) { return "KSh " + Number(value || 0).toLocaleString("en-KE"); }
+
+function feeAccountWorkspace() {
+  const accounts = user.role === "student" ? [{id:user.id,name:user.full_name,account:state.studentFeeAccount||{summary:{},invoices:[]}}] :
+    (state.parentStudents||[]).map(child=>({id:child.id,name:child.full_name,account:state.parentFeeAccounts?.[child.id]||{summary:{},invoices:[]}}));
+  if (!accounts.length) return '<div class="empty">No linked learner accounts are available.</div>';
+  return '<div class="section-heading"><div><h2>School fee accounts</h2><p>View invoices, payment history, receipts and outstanding balances. Amounts are shown in Kenyan shillings.</p></div></div>' +
+    accounts.map(account=>'<article class="panel"><h3>'+esc(account.name)+'</h3><div class="stats-grid">'+statCard("Billed",kes(account.account.summary?.billed_kes))+statCard("Paid",kes(account.account.summary?.paid_kes))+statCard("Outstanding",kes(account.account.summary?.balance_kes))+'</div>'+
+    ((account.account.invoices||[]).length?account.account.invoices.map(invoice=>'<div class="fee-invoice"><div class="panel-head"><div><b>'+esc(invoice.description)+'</b><small>'+esc(invoice.academic_year)+' · '+esc(invoice.term_name||"Fee")+' · Due '+esc(invoice.due_date)+'</small></div><span class="pill">'+esc(invoice.status)+'</span></div><div class="fee-amounts"><span>Charged <b>'+kes(invoice.amount_kes)+'</b></span><span>Paid <b>'+kes(invoice.paid_kes)+'</b></span><span>Balance <b>'+kes(invoice.balance_kes)+'</b></span></div>'+
+    ((invoice.payments||[]).length?'<details><summary>Receipts and payment history</summary>'+invoice.payments.map(p=>'<div class="review-row"><div><b>'+esc(p.receipt_number)+' · '+kes(p.amount_kes)+'</b><small>'+esc(p.payment_method)+' · '+esc(p.received_at)+' · '+esc(p.transaction_reference||"No transaction reference")+'</small></div><button class="secondary" data-print-receipt="'+p.id+'" data-receipt-invoice="'+invoice.id+'">Print receipt</button></div>').join("")+'</details>':'<p class="muted small-text">No payments recorded yet.</p>')+'</div>').join(""):'<p class="muted">No fee invoices have been issued for this learner.</p>')+'</article>').join("");
+}
+
+function schoolFinanceWorkspace() {
+  const schools=state.schools||[];
+  const schoolId=Number(state.financeSchoolId||schools[0]?.id||0);
+  const summary=state.financeLedger?.summary||{};
+  const charges=state.financeCharges||[];
+  const classes=state.financeOptions||[];
+  const classOptions=classes.map(c=>'<option value="'+c.id+'">'+esc(c.name)+' '+esc(c.stream||"")+' · '+esc(c.academic_year)+'</option>').join("");
+  let html='<div class="section-heading"><div><h2>School finance & fee management</h2><p>Configure fee schedules, issue learner invoices, record payments and monitor outstanding balances. Currency: KES.</p></div></div>';
+  html+='<div class="panel"><label>School<select id="finance-school-select"><option value="">Choose school</option>'+schools.map(x=>'<option value="'+x.id+'" '+(x.id===schoolId?'selected':'')+'>'+esc(x.name)+'</option>').join("")+'</select></label></div>';
+  if(!schoolId)return html+'<div class="empty">Register a school before configuring fees.</div>';
+  html+='<div class="stats-grid">'+statCard("Total billed",kes(summary.billed_kes))+statCard("Collected",kes(summary.collected_kes))+statCard("Outstanding",kes(summary.outstanding_kes))+statCard("Overdue",kes(summary.overdue_kes))+'</div>';
+  html+='<form id="fee-charge-form" class="panel"><h3>Create fee schedule</h3><p class="muted small-text">Leave class blank to apply the charge to every class in the selected academic year. Generating invoices will not duplicate existing invoices.</p><div class="form-grid"><label>Class (optional)<select name="class_id"><option value="">All classes in year</option>'+classOptions+'</select></label><label>Academic year<input name="academic_year" required maxlength="12" value="'+new Date().getFullYear()+'"></label><label>Term<input name="term_name" maxlength="40" placeholder="Term 1"></label><label>Fee description<input name="description" required maxlength="180" placeholder="Tuition / Activity / Transport"></label><label>Amount (KSh)<input name="amount_kes" type="number" min="1" max="10000000" step="1" required></label><label>Due date<input name="due_date" type="date" required></label></div><button class="primary">Save fee schedule</button></form>';
+  html+='<article class="panel"><h3>Fee schedules</h3>'+(charges.length?charges.map(c=>'<div class="review-row"><div><b>'+esc(c.description)+' · '+kes(c.amount_kes)+'</b><small>'+esc(c.academic_year)+' · '+esc(c.term_name||"All terms")+' · '+esc(c.due_date)+' · '+(c.class_id?'Class '+c.class_id:'All classes')+'</small></div><button class="secondary" data-generate-fee-invoices="'+c.id+'">Generate invoices</button></div>').join(""):'<p class="muted">No fee schedules created yet.</p>')+'</article>';
+  const invoices=state.financeLedger?.invoices||[];
+  html+='<article class="panel"><div class="panel-head"><div><h3>Learner fee ledger</h3><p class="muted">Record partial or full payments and print receipts.</p></div><button class="secondary" id="refresh-fee-ledger">Refresh</button></div>';
+  html+=invoices.length?invoices.map(inv=>'<div class="fee-invoice"><div class="panel-head"><div><b>'+esc(inv.student_name)+' · '+esc(inv.description)+'</b><small>'+esc(inv.academic_year)+' · '+esc(inv.term_name||"")+' · Due '+esc(inv.due_date)+'</small></div><span class="pill">'+esc(inv.status)+'</span></div><div class="fee-amounts"><span>Charged <b>'+kes(inv.amount_kes)+'</b></span><span>Paid <b>'+kes(inv.paid_kes)+'</b></span><span>Balance <b>'+kes(inv.balance_kes)+'</b></span></div>'+(inv.balance_kes>0?'<form class="fee-payment-form" data-fee-invoice="'+inv.id+'"><h4>Record payment</h4><div class="form-grid"><label>Receipt number<input name="receipt_number" required maxlength="60"></label><label>Amount (KSh)<input name="amount_kes" type="number" min="1" max="'+inv.balance_kes+'" required></label><label>Method<select name="payment_method"><option value="mpesa">M-Pesa</option><option value="cash">Cash</option><option value="bank">Bank</option><option value="cheque">Cheque</option><option value="other">Other</option></select></label><label>Transaction reference<input name="transaction_reference" maxlength="100"></label><label>Payer name<input name="payer_name" maxlength="160"></label></div><label>Notes<input name="notes" maxlength="1000"></label><button class="secondary">Save payment and issue receipt</button></form>':'')+((inv.payments||[]).length?'<details><summary>Payment receipts</summary>'+inv.payments.map(p=>'<div class="review-row"><div><b>'+esc(p.receipt_number)+' · '+kes(p.amount_kes)+'</b><small>'+esc(p.payment_method)+' · '+esc(p.received_at)+' · '+esc(p.transaction_reference||"")+'</small></div><button class="secondary" data-print-receipt="'+p.id+'" data-receipt-invoice="'+inv.id+'">Print receipt</button></div>').join("")+'</details>':'')+'</div>').join(""):'<p class="muted">No invoices have been generated yet.</p>';
+  return html+'</article>';
+}
+
 function render() {
   if (!token || !user) return authView();
   let html = "";
