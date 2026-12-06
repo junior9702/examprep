@@ -235,6 +235,20 @@ class StudentClassTransfer(Base):
 
 
 
+class StudentAdmissionEvent(Base):
+    __tablename__ = "student_admission_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    admission_record_id: Mapped[int] = mapped_column(ForeignKey("student_admission_records.id"), index=True)
+    event_type: Mapped[str] = mapped_column(String(30), index=True)
+    previous_status: Mapped[str] = mapped_column(String(20), default="")
+    new_status: Mapped[str] = mapped_column(String(20), default="")
+    from_class_id: Mapped[int | None] = mapped_column(ForeignKey("school_classes.id"), nullable=True)
+    to_class_id: Mapped[int | None] = mapped_column(ForeignKey("school_classes.id"), nullable=True)
+    reason: Mapped[str] = mapped_column(String(500), default="")
+    changed_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
 class StudentProfile(Base):
     __tablename__ = "student_profiles"
     id: Mapped[int] = mapped_column(primary_key=True)
