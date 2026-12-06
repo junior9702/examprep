@@ -1869,6 +1869,59 @@ with TestClient(app) as client:
         headers=school_admin_headers, json={"invoice_id":bank_invoice["id"]})
     check(manual_match.status_code == 200 and manual_match.json()["transaction"]["status"] == "matched",
           "School administrator can manually match an unmatched deposit to an invoice")
+    # Normalized live-bank webhook inbox: one-time token, exact matching, and idempotency.
+    webhook_setup = client.post(
+        f"/api/admin/schools/{communication_school_id}/bank-accounts/{bank_account_id}/webhook-endpoint",
+        headers=school_admin_headers)
+    check(webhook_setup.status_code == 200
+          and webhook_setup.json()["endpoint"]["is_active"]
+          and len(webhook_setup.json()["bearer_token"]) >= 40,
+          "School administrator can create a protected bank webhook endpoint")
+    webhook_id = webhook_setup.json()["endpoint"]["id"]
+    webhook_token = webhook_setup.json()["bearer_token"]
+    webhook_payload = {
+        "transaction_id":"LIVE-BANK-TXN-001","amount_kes":750,"currency":"KES",
+        "transaction_date":date.today().isoformat(),
+        "reference":f"EPF-{communication_school_id}-{bank_invoice['id']}",
+        "narration":"School fees payment","description":"Incoming credit"
+    }
+    bad_webhook = client.post(
+        f"/api/bank-webhooks/{webhook_id}", json=webhook_payload,
+        headers={"Authorization":"Bearer incorrect-token"})
+    check(bad_webhook.status_code == 401,
+          "Bank webhook rejects an invalid bearer token")
+    live_webhook = client.post(
+        f"/api/bank-webhooks/{webhook_id}", json=webhook_payload,
+        headers={"Authorization":f"Bearer {webhook_token}"})
+    check(live_webhook.status_code == 202
+          and live_webhook.json()["event"]["status"] == "matched",
+          "Verified normalized bank notification automatically reconciles an exact invoice reference")
+    duplicate_webhook = client.post(
+        f"/api/bank-webhooks/{webhook_id}", json=webhook_payload,
+        headers={"Authorization":f"Bearer {webhook_token}"})
+    check(duplicate_webhook.status_code == 202 and duplicate_webhook.json()["duplicate"],
+          "Repeated bank webhook delivery is idempotent")
+    webhook_events = client.get(
+        f"/api/admin/schools/{communication_school_id}/bank-webhook-events",
+        headers=school_admin_headers)
+    check(webhook_events.status_code == 200
+          and any(x["provider_transaction_id"] == "LIVE-BANK-TXN-001"
+                  and x["status"] == "matched" for x in webhook_events.json()["events"]),
+          "School administrator can audit live bank webhook events")
+    foreign_webhook_events = client.get(
+        f"/api/admin/schools/{second_school_id}/bank-webhook-events",
+        headers=school_admin_headers)
+    check(foreign_webhook_events.status_code == 403,
+          "School administrator cannot inspect another school's bank webhook events")
+    webhook_disabled = client.delete(
+        f"/api/admin/schools/{communication_school_id}/bank-webhook-endpoints/{webhook_id}",
+        headers=school_admin_headers)
+    disabled_webhook_call = client.post(
+        f"/api/bank-webhooks/{webhook_id}", json=webhook_payload,
+        headers={"Authorization":f"Bearer {webhook_token}"})
+    check(webhook_disabled.status_code == 200 and disabled_webhook_call.status_code == 404,
+          "Disabled bank webhook endpoints stop accepting notifications")
+
     school_admin_removed = client.delete(
         f"/api/admin/schools/{communication_school_id}/administrators/{assigned_school_admin.json()['user_id']}",
         headers=admin_headers)
