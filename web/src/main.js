@@ -118,6 +118,7 @@ async function refresh() {
         request("/api/teacher/dashboard"), request("/api/teacher/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/teacher/classes"), request("/api/teacher/live-sessions")
       ]);
       Object.assign(state, { stats, assignments, materials, practiceCourses: courses, attendanceClasses, teacherLiveSessions });
+      state.careerVacancies = await request("/api/careers").catch(() => []);
       state.wellbeingCases = await request("/api/teacher/wellbeing/cases");
     } else if (role === "parent") {
       const [parentStudents, parentCommunicationOptions] = await Promise.all([request("/api/parent/students"), request("/api/parent/communication-options")]);
@@ -183,7 +184,7 @@ function shell(content) {
   const nav = [["dashboard","Overview"],["announcements","Announcements"]];
   if (user.role === "student") nav.push(["fees","My fees"],["interventions","My support plan"],["competencies","CBC portfolio"],["wellbeing","Wellbeing & support"],["study-plan","Study planner"],["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"],["live-classroom","Live classroom"],["timetable","Timetable"]);
   if (user.role === "parent") nav.push(["fees","School fees"],["interventions","Learning support"],["competencies","CBC portfolios"],["wellbeing","Wellbeing & support"],["parent","My children"],["timetable","Timetable"],["communication","Messages"]);
-  if (user.role === "teacher") nav.push(["interventions","Learner interventions"],["competencies","CBC assessment"],["wellbeing","Safeguarding cases"],["communication","Messages"],["teaching","Teaching workspace"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"],["hr","Staff & HR"],["payroll","Payroll & payslips"]);
+  if (user.role === "teacher") nav.push(["careers","Job opportunities"],["interventions","Learner interventions"],["competencies","CBC assessment"],["wellbeing","Safeguarding cases"],["communication","Messages"],["teaching","Teaching workspace"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"],["hr","Staff & HR"],["payroll","Payroll & payslips"]);
   nav.push(["assignments","Assignments"],["materials","Study materials"]);
   if (user.role === "school_admin") nav.push(["finance","School finance & M-Pesa"],["hr","Staff & HR"],["payroll","Payroll & payslips"]);
   if (user.role === "administrator") nav.push(["finance","School finance"],["hr","Staff & HR"],["payroll","Payroll & payslips"],["interventions","Learner interventions"],["competencies","CBC outcomes"],["wellbeing","Safeguarding cases"],["communication","Messages"],["people","Users & courses"],["schools","School management"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
@@ -210,6 +211,9 @@ function shell(content) {
   const hrStaffForm=document.querySelector("#hr-staff-create");
   if(hrStaffForm)hrStaffForm.addEventListener("submit",async event=>{event.preventDefault();const d=new FormData(hrStaffForm);const payload=Object.fromEntries(d.entries());payload.user_id=Number(payload.user_id);payload.start_date=payload.start_date||null;try{await request("/api/admin/schools/"+state.hrSchoolId+"/staff",{method:"POST",body:JSON.stringify(payload)});state.message="Staff profile created.";const id=state.hrSchoolId;const [hrStaffResult,hrCandidates,hrSummary]=await Promise.all([request("/api/admin/schools/"+id+"/staff"),request("/api/admin/schools/"+id+"/staff-candidates"),request("/api/admin/schools/"+id+"/hr-summary")]);Object.assign(state,{hrStaff:hrStaffResult.staff||[],hrCandidates,hrSummary});await loadSchoolEmployment(id);render();}catch(error){state.error=error.message;render();}});
   document.querySelectorAll("[data-hr-leave]").forEach(button=>button.addEventListener("click",async()=>{const decision=button.dataset.hrDecision;const note=prompt("Optional decision note:")||"";try{await request("/api/admin/schools/"+state.hrSchoolId+"/leave-requests/"+button.dataset.hrLeave,{method:"PATCH",body:JSON.stringify({status:decision,decision_note:note})});state.hrLeaves=await request("/api/admin/schools/"+state.hrSchoolId+"/leave-requests");state.hrSummary=await request("/api/admin/schools/"+state.hrSchoolId+"/hr-summary");state.message="Leave request "+decision+".";render();}catch(error){state.error=error.message;render();}}));
+  const careersRefresh=document.querySelector("#careers-refresh");
+  if(careersRefresh)careersRefresh.addEventListener("click",async()=>{try{state.careerVacancies=await request("/api/careers");render();}catch(error){state.error=error.message;render();}});
+  document.querySelectorAll(".career-application-form").forEach(form=>form.addEventListener("submit",async event=>{event.preventDefault();const d=Object.fromEntries(new FormData(form).entries());try{await request("/api/schools/"+form.dataset.careerSchool+"/careers/"+form.dataset.careerVacancy+"/applications",{method:"POST",body:JSON.stringify(d)});state.message="Application submitted successfully.";state.careerVacancies=await request("/api/careers");render();}catch(error){state.error=error.message;render();}}));
   const vacancyForm=document.querySelector("#hr-vacancy-form");
   if(vacancyForm)vacancyForm.addEventListener("submit",async event=>{event.preventDefault();const d=Object.fromEntries(new FormData(vacancyForm).entries());d.closing_date=d.closing_date||null;try{await request("/api/admin/schools/"+state.hrSchoolId+"/recruitment/vacancies",{method:"POST",body:JSON.stringify(d)});state.message="Vacancy published.";await loadSchoolEmployment(state.hrSchoolId);render();}catch(error){state.error=error.message;render();}});
   document.querySelectorAll("[data-vacancy-close]").forEach(b=>b.addEventListener("click",async()=>{try{await request("/api/admin/schools/"+state.hrSchoolId+"/recruitment/vacancies/"+b.dataset.vacancyClose,{method:"PATCH",body:JSON.stringify({status:"closed"})});await loadSchoolEmployment(state.hrSchoolId);render();}catch(error){state.error=error.message;render();}}));
@@ -227,7 +231,7 @@ function shell(content) {
 
 }
 
-function tabTitle() { return ({ finance:"School finance & fees", hr:"Staff & human resources", payroll:"Payroll & payslips", fees:"School fee account", interventions:"Learner intervention & recovery", dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", exams:"Examination management", reports:"Class performance reports", analytics:"Examination analytics", parent:"Parent portal", announcements:"Announcements", "study-plan":"Study planner & revision goals", wellbeing:"Student wellbeing & safeguarding", competencies:"CBC competencies & learner portfolios", "live-classroom":"Live classroom", timetable:"Class timetable" })[tab] || "Dashboard"; }
+function tabTitle() { return ({ careers:"Teaching job opportunities", finance:"School finance & fees", hr:"Staff & human resources", payroll:"Payroll & payslips", fees:"School fee account", interventions:"Learner intervention & recovery", dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", exams:"Examination management", reports:"Class performance reports", analytics:"Examination analytics", parent:"Parent portal", announcements:"Announcements", "study-plan":"Study planner & revision goals", wellbeing:"Student wellbeing & safeguarding", competencies:"CBC competencies & learner portfolios", "live-classroom":"Live classroom", timetable:"Class timetable" })[tab] || "Dashboard"; }
 function statCard(label, value) { return '<article class="stat-card"><span>' + esc(label) + '</span><strong>' + esc(value ?? 0) + '</strong></article>'; }
 function fileCard(file) {
   return '<article class="file-card"><div class="file-icon">FILE</div><div class="file-info"><b>' + esc(file.original_name) + '</b><small>' + Math.max(1, Math.round((file.size_bytes || 0)/1024)) + ' KB</small></div><button class="secondary" data-download="' + file.id + '">Download</button></article>';
@@ -620,6 +624,12 @@ function schoolFinanceWorkspace() {
 }
 
 
+function careerWorkspace() {
+  const vacancies=state.careerVacancies||[];
+  return '<div class="section-heading"><div><h2>Teaching opportunities</h2><p>Browse open roles from schools using ExamPrep and submit your application.</p></div><button class="secondary" id="careers-refresh">Refresh</button></div>'+
+    (vacancies.length?vacancies.map(v=>'<article class="panel"><div class="section-heading"><div><h3>'+esc(v.title)+'</h3><p>'+esc(v.school_name)+' · '+esc(v.department||"General")+' · '+esc(v.employment_type)+'</p></div><span class="pill">Open</span></div><p>'+esc(v.description)+'</p><p><b>Requirements</b><br>'+esc(v.requirements||"Not specified")+'</p><p class="muted">Closing date: '+esc(v.closing_date||"Not specified")+'</p><form class="career-application-form" data-career-school="'+v.school_id+'" data-career-vacancy="'+v.id+'"><div class="question-option-grid"><label>Phone<input name="phone" maxlength="32" placeholder="07xx xxx xxx"></label><label>Qualifications<textarea name="qualifications" rows="2"></textarea></label></div><label>Teaching experience<textarea name="experience" rows="2"></textarea></label><label>Cover letter<textarea name="cover_letter" rows="3" placeholder="Explain your interest and suitability" required></textarea></label><button class="primary">Submit application</button></form></article>').join(""):'<div class="panel"><p class="muted">There are no open teaching opportunities at the moment.</p></div>');
+}
+
 function schoolHrWorkspace() {
   const schools = state.schools || [];
   if (!schools.length) return '<div class="panel"><h2>Staff & human resources</h2><p class="muted">No school is linked to this administrator account yet.</p></div>';
@@ -707,6 +717,7 @@ function render() {
       statCard(user.role === "administrator" ? "Lessons" : "Awaiting grading", user.role === "administrator" ? state.stats.lessons : state.stats.pending_grading) +
       '</div><div class="section-heading"><h2>Assignment workspace</h2></div>' + assignmentManager();
   } else if (tab === "finance" && ["administrator","school_admin"].includes(user.role)) { html = schoolFinanceWorkspace();
+  } else if (tab === "careers" && user.role === "teacher") { html = careerWorkspace();
   } else if (tab === "hr" && ["administrator","school_admin","teacher"].includes(user.role)) { html = schoolHrWorkspace();
   } else if (tab === "payroll" && ["administrator","school_admin","teacher"].includes(user.role)) { html = payrollWorkspace();
   } else if (tab === "fees" && ["student","parent"].includes(user.role)) { html = feeAccountWorkspace();
