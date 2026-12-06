@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 import json
 from datetime import datetime, timezone
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, status, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select, func, inspect, text
@@ -52,8 +52,11 @@ def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bear
     return user
 
 def require_roles(*roles):
-    def guard(user: models.User = Depends(current_user)):
-        if user.role not in roles: raise HTTPException(status_code=403, detail="Insufficient permissions")
+    def guard(request: Request, user: models.User = Depends(current_user)):
+        if user.role == "administrator":
+            raise HTTPException(status_code=403, detail="Platform administrators can only manage registered school access")
+        if user.role not in roles:
+            raise HTTPException(status_code=403, detail="Insufficient permissions")
         return user
     return guard
 
