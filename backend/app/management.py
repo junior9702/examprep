@@ -1,7 +1,7 @@
 
 from datetime import date, datetime, timezone
 import json
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func
@@ -37,10 +37,41 @@ def current_user(
 
 
 def require_roles(*roles):
-    def guard(user: models.User = Depends(current_user)):
-        if user.role not in roles:
-            raise HTTPException(403, "Insufficient permissions")
-        return user
+    def guard(request: Request, db: Session = Depends(get_db),
+              user: models.User = Depends(current_user)):
+        if user.role in roles:
+            return user
+        if "administrator" in roles and user.role == "school_admin":
+            school_id = request.path_params.get("school_id")
+            if school_id is None:
+                invoice_id = request.path_params.get("invoice_id")
+                charge_id = request.path_params.get("charge_id")
+                invoice = db.get(models.StudentFeeInvoice, invoice_id) if invoice_id else None
+                charge = db.get(models.SchoolFeeCharge, charge_id) if charge_id else None
+                school_id = invoice.school_id if invoice else (charge.school_id if charge else None)
+            try:
+                school_id = int(school_id)
+            except (TypeError, ValueError):
+                school_id = None
+            # School administrators may only use school-scoped routes. Global
+            # platform administration endpoints remain reserved for administrators.
+            if school_id is not None and request.url.path.startswith("/api/admin/schools/"):
+                membership = db.scalar(select(models.SchoolAdminMembership).where(
+                    models.SchoolAdminMembership.school_id == school_id,
+                    models.SchoolAdminMembership.user_id == user.id,
+                    models.SchoolAdminMembership.is_active.is_(True)))
+                if membership:
+                    return user
+            if school_id is not None and request.url.path.startswith((
+                "/api/admin/fee-invoices/", "/api/admin/fee-charges/"
+            )):
+                membership = db.scalar(select(models.SchoolAdminMembership).where(
+                    models.SchoolAdminMembership.school_id == school_id,
+                    models.SchoolAdminMembership.user_id == user.id,
+                    models.SchoolAdminMembership.is_active.is_(True)))
+                if membership:
+                    return user
+        raise HTTPException(403, "Insufficient permissions")
     return guard
 
 
@@ -533,6 +564,10 @@ def parent_student_performance(
     }
 
 
+class SchoolAdministratorAssignment(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
 class SchoolCreate(BaseModel):
     name: str = Field(min_length=2, max_length=200)
     code: str = Field(min_length=2, max_length=40, pattern="^[A-Za-z0-9_-]+$")
@@ -553,6 +588,71 @@ class SchoolEnrollmentCreate(BaseModel):
 class TeacherClassAssignmentCreate(BaseModel):
     teacher_id: int
     subject: str = Field(default="", max_length=120)
+
+
+@router.post("/api/admin/schools/{school_id}/administrators", status_code=201)
+def assign_school_administrator(school_id: int, data: SchoolAdministratorAssignment,
+    db: Session = Depends(get_db), admin: models.User = Depends(require_roles("administrator"))):
+    school = db.get(models.School, school_id)
+    if not school:
+        raise HTTPException(404, "School not found")
+    email = data.email.strip().lower()
+    account = db.scalar(select(models.User).where(models.User.email == email))
+    if not account:
+        raise HTTPException(404, "No existing account found for this email. Ask the person to register first.")
+    if account.role == "administrator":
+        raise HTTPException(409, "A platform administrator cannot be converted into a school administrator")
+    membership = db.scalar(select(models.SchoolAdminMembership).where(
+        models.SchoolAdminMembership.school_id == school_id,
+        models.SchoolAdminMembership.user_id == account.id))
+    if membership and membership.is_active:
+        raise HTTPException(409, "This user is already an administrator of this school")
+    if membership:
+        membership.is_active = True
+        membership.assigned_by = admin.id
+    else:
+        db.add(models.SchoolAdminMembership(school_id=school_id, user_id=account.id,
+            assigned_by=admin.id, is_active=True))
+    account.role = "school_admin"
+    db.commit()
+    return {"school_id": school_id, "user_id": account.id, "email": account.email,
+        "full_name": account.full_name, "role": account.role, "is_active": True}
+
+
+@router.get("/api/admin/schools/{school_id}/administrators")
+def list_school_administrators(school_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))):
+    if not db.get(models.School, school_id):
+        raise HTTPException(404, "School not found")
+    rows = db.execute(select(models.SchoolAdminMembership, models.User).join(
+        models.User, models.User.id == models.SchoolAdminMembership.user_id).where(
+        models.SchoolAdminMembership.school_id == school_id,
+        models.SchoolAdminMembership.is_active.is_(True)).order_by(models.User.full_name)).all()
+    return [{"user_id": user.id, "full_name": user.full_name, "email": user.email,
+        "role": user.role, "assigned_at": membership.created_at}
+        for membership, user in rows]
+
+
+@router.delete("/api/admin/schools/{school_id}/administrators/{user_id}")
+def remove_school_administrator(school_id: int, user_id: int,
+    db: Session = Depends(get_db), admin: models.User = Depends(require_roles("administrator"))):
+    membership = db.scalar(select(models.SchoolAdminMembership).where(
+        models.SchoolAdminMembership.school_id == school_id,
+        models.SchoolAdminMembership.user_id == user_id,
+        models.SchoolAdminMembership.is_active.is_(True)))
+    if not membership:
+        raise HTTPException(404, "Active school administrator not found")
+    membership.is_active = False
+    other_active = db.scalar(select(func.count()).select_from(models.SchoolAdminMembership).where(
+        models.SchoolAdminMembership.user_id == user_id,
+        models.SchoolAdminMembership.is_active.is_(True),
+        models.SchoolAdminMembership.school_id != school_id)) or 0
+    if not other_active:
+        account = db.get(models.User, user_id)
+        if account and account.role == "school_admin":
+            account.role = "teacher"
+    db.commit()
+    return {"school_id": school_id, "user_id": user_id, "is_active": False}
 
 
 @router.post("/api/admin/schools", status_code=201)
@@ -578,9 +678,15 @@ def create_school(
 @router.get("/api/admin/schools")
 def list_schools(
     db: Session = Depends(get_db),
-    admin: models.User = Depends(require_roles("administrator"))
+    admin: models.User = Depends(require_roles("administrator", "school_admin"))
 ):
-    schools = db.scalars(select(models.School).order_by(models.School.name)).all()
+    query = select(models.School).order_by(models.School.name)
+    if admin.role == "school_admin":
+        school_ids = select(models.SchoolAdminMembership.school_id).where(
+            models.SchoolAdminMembership.user_id == admin.id,
+            models.SchoolAdminMembership.is_active.is_(True))
+        query = query.where(models.School.id.in_(school_ids))
+    schools = db.scalars(query).all()
     return [
         {"id": school.id, "name": school.name, "code": school.code,
          "county": school.county, "is_active": school.is_active,
