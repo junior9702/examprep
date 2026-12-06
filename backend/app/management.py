@@ -39,6 +39,12 @@ def current_user(
 def require_roles(*roles):
     def guard(request: Request, db: Session = Depends(get_db),
               user: models.User = Depends(current_user)):
+        # The platform administrator is intentionally limited to the school registry.
+        # School-level operations are performed by school_admin accounts.
+        if user.role == "administrator":
+            if "administrator" in roles and request.url.path == "/api/admin/schools" and request.method in {"GET", "POST"}:
+                return user
+            raise HTTPException(403, "Platform administrators can only manage registered school access")
         if user.role in roles:
             return user
         if "administrator" in roles and user.role == "school_admin":
