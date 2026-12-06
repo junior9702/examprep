@@ -925,6 +925,178 @@ def transfer_admitted_student(
             "to_class_id": target.id, "status": "transferred"}
 
 
+
+
+class StudentProfileUpdate(BaseModel):
+    date_of_birth: date | None = None
+    gender: str = Field(default="", max_length=24)
+    national_student_number: str = Field(default="", max_length=60)
+    birth_certificate_number: str = Field(default="", max_length=60)
+    county_of_origin: str = Field(default="", max_length=100)
+    home_address: str = Field(default="", max_length=300)
+    medical_or_access_notes: str = Field(default="", max_length=3000)
+    emergency_contact_name: str = Field(default="", max_length=160)
+    emergency_contact_phone: str = Field(default="", max_length=32)
+
+
+class PreviousSchoolCreate(BaseModel):
+    school_name: str = Field(min_length=2, max_length=200)
+    county: str = Field(default="", max_length=100)
+    last_class: str = Field(default="", max_length=80)
+    start_year: int | None = Field(default=None, ge=1950, le=2100)
+    end_year: int | None = Field(default=None, ge=1950, le=2100)
+    leaving_reason: str = Field(default="", max_length=300)
+
+
+def learner_profile_payload(db: Session, student: models.User):
+    profile = db.scalar(select(models.StudentProfile).where(models.StudentProfile.student_id == student.id))
+    admission = db.scalar(select(models.StudentAdmissionRecord).where(
+        models.StudentAdmissionRecord.student_id == student.id
+    ).order_by(models.StudentAdmissionRecord.id.desc()))
+    links = db.execute(
+        select(models.ParentStudentLink, models.User)
+        .join(models.User, models.User.id == models.ParentStudentLink.parent_id)
+        .where(models.ParentStudentLink.student_id == student.id)
+        .order_by(models.User.full_name)
+    ).all()
+    previous = db.scalars(select(models.StudentPreviousSchool).where(
+        models.StudentPreviousSchool.student_id == student.id
+    ).order_by(models.StudentPreviousSchool.end_year.desc(), models.StudentPreviousSchool.id.desc())).all()
+    transfers = db.scalars(select(models.StudentClassTransfer).join(
+        models.StudentAdmissionRecord,
+        models.StudentAdmissionRecord.id == models.StudentClassTransfer.admission_record_id
+    ).where(models.StudentAdmissionRecord.student_id == student.id)
+      .order_by(models.StudentClassTransfer.changed_at)).all()
+    current = db.execute(select(models.SchoolClass, models.SchoolEnrollment)
+        .join(models.SchoolEnrollment, models.SchoolEnrollment.class_id == models.SchoolClass.id)
+        .where(models.SchoolEnrollment.student_id == student.id)
+        .order_by(models.SchoolClass.academic_year.desc())).first()
+    class_history = [{
+        "from_class_id": item.from_class_id,
+        "from_class": (db.get(models.SchoolClass, item.from_class_id).name if db.get(models.SchoolClass, item.from_class_id) else "Previous class"),
+        "to_class_id": item.to_class_id,
+        "to_class": (db.get(models.SchoolClass, item.to_class_id).name if db.get(models.SchoolClass, item.to_class_id) else "New class"),
+        "reason": item.reason,
+        "changed_at": item.changed_at,
+    } for item in transfers]
+    return {
+        "student": user_data(student),
+        "profile": ({
+            "date_of_birth": profile.date_of_birth,
+            "gender": profile.gender,
+            "national_student_number": profile.national_student_number,
+            "birth_certificate_number": profile.birth_certificate_number,
+            "county_of_origin": profile.county_of_origin,
+            "home_address": profile.home_address,
+            "medical_or_access_notes": profile.medical_or_access_notes,
+            "emergency_contact_name": profile.emergency_contact_name,
+            "emergency_contact_phone": profile.emergency_contact_phone,
+            "updated_at": profile.updated_at,
+        } if profile else {}),
+        "admission": (admission_record_data(admission, student) if admission else None),
+        "current_class": ({
+            "id": current[0].id, "name": current[0].name, "stream": current[0].stream,
+            "academic_year": current[0].academic_year
+        } if current else None),
+        "guardians": [{
+            "id": parent.id, "full_name": parent.full_name, "email": parent.email, "phone": parent.phone
+        } for link, parent in links],
+        "previous_schools": [{
+            "id": item.id, "school_name": item.school_name, "county": item.county,
+            "last_class": item.last_class, "start_year": item.start_year,
+            "end_year": item.end_year, "leaving_reason": item.leaving_reason
+        } for item in previous],
+        "class_history": class_history,
+    }
+
+
+def profile_access(db: Session, student_id: int, viewer: models.User):
+    student = db.get(models.User, student_id)
+    if not student or student.role != "student":
+        raise HTTPException(404, "Student not found")
+    if viewer.role == "parent":
+        linked = db.scalar(select(models.ParentStudentLink).where(
+            models.ParentStudentLink.parent_id == viewer.id,
+            models.ParentStudentLink.student_id == student_id
+        ))
+        if not linked:
+            raise HTTPException(404, "Learner not found")
+    elif viewer.role == "student" and viewer.id != student_id:
+        raise HTTPException(404, "Learner not found")
+    elif viewer.role not in {"administrator", "parent", "student"}:
+        raise HTTPException(403, "Insufficient permissions")
+    return student
+
+
+@router.get("/api/admin/students/{student_id}/profile")
+def admin_student_profile(student_id: int, db: Session = Depends(get_db),
+                          admin: models.User = Depends(require_roles("administrator"))):
+    student = profile_access(db, student_id, admin)
+    return learner_profile_payload(db, student)
+
+
+@router.put("/api/admin/students/{student_id}/profile")
+def update_admin_student_profile(student_id: int, data: StudentProfileUpdate,
+                                 db: Session = Depends(get_db),
+                                 admin: models.User = Depends(require_roles("administrator"))):
+    student = profile_access(db, student_id, admin)
+    profile = db.scalar(select(models.StudentProfile).where(models.StudentProfile.student_id == student_id))
+    if not profile:
+        profile = models.StudentProfile(student_id=student_id, updated_by=admin.id)
+        db.add(profile)
+    for key, value in data.model_dump().items():
+        setattr(profile, key, value.strip() if isinstance(value, str) else value)
+    profile.updated_by = admin.id
+    db.commit()
+    return learner_profile_payload(db, student)
+
+
+@router.post("/api/admin/students/{student_id}/previous-schools", status_code=201)
+def add_previous_school(student_id: int, data: PreviousSchoolCreate,
+                        db: Session = Depends(get_db),
+                        admin: models.User = Depends(require_roles("administrator"))):
+    student = profile_access(db, student_id, admin)
+    if data.start_year and data.end_year and data.end_year < data.start_year:
+        raise HTTPException(422, "End year cannot be earlier than start year")
+    record = models.StudentPreviousSchool(student_id=student_id, created_by=admin.id,
+        **{key: value.strip() if isinstance(value, str) else value for key, value in data.model_dump().items()})
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    return {"id": record.id, "school_name": record.school_name, "county": record.county,
+        "last_class": record.last_class, "start_year": record.start_year,
+        "end_year": record.end_year, "leaving_reason": record.leaving_reason}
+
+
+@router.delete("/api/admin/students/{student_id}/previous-schools/{record_id}")
+def delete_previous_school(student_id: int, record_id: int,
+                           db: Session = Depends(get_db),
+                           admin: models.User = Depends(require_roles("administrator"))):
+    profile_access(db, student_id, admin)
+    record = db.scalar(select(models.StudentPreviousSchool).where(
+        models.StudentPreviousSchool.id == record_id,
+        models.StudentPreviousSchool.student_id == student_id
+    ))
+    if not record:
+        raise HTTPException(404, "Previous school record not found")
+    db.delete(record)
+    db.commit()
+    return {"deleted": True}
+
+
+@router.get("/api/student/profile")
+def own_student_profile(db: Session = Depends(get_db),
+                        student: models.User = Depends(require_roles("student"))):
+    return learner_profile_payload(db, student)
+
+
+@router.get("/api/parent/students/{student_id}/profile")
+def parent_student_profile(student_id: int, db: Session = Depends(get_db),
+                           parent: models.User = Depends(require_roles("parent"))):
+    student = profile_access(db, student_id, parent)
+    return learner_profile_payload(db, student)
+
+
 @router.get("/api/admin/admissions/{record_id}/transfers")
 def student_transfer_history(
     record_id: int,
