@@ -191,3 +191,64 @@
 .inline-form label{max-width:240px}
 .text-button{border:0;background:transparent;color:var(--muted,#71808a);padding:8px;cursor:pointer}
 @media(max-width:650px){.study-task{display:block}.study-task-actions{justify-content:flex-start;margin-top:12px}.inline-form label{max-width:none;width:100%}}
+
+
+/* Public welcome page and FAQ */
+.public-home{min-height:100vh;background:#f7fafb;color:#172b3a}
+.public-nav{max-width:1200px;margin:auto;padding:20px 5vw;display:flex;align-items:center;justify-content:space-between;gap:18px}
+.public-brand{display:flex;align-items:center;gap:11px;text-decoration:none;color:#172b3a;font-weight:800;font-size:17px}
+.public-brand b{color:#0f766e}
+.public-nav-actions,.public-hero-actions{display:flex;align-items:center;gap:12px}
+.public-hero{max-width:1200px;margin:26px auto 0;padding:54px 5vw 78px;display:grid;grid-template-columns:1.05fr .95fr;align-items:center;gap:40px;overflow:hidden}
+.public-hero-copy{position:relative;z-index:1}
+.public-hero-copy .eyebrow,.public-section-heading .eyebrow,.public-bottom-cta .eyebrow{margin:0 0 13px}
+.public-hero h1{font-size:clamp(38px,5vw,64px);line-height:1.04;letter-spacing:-2.5px;margin:0;max-width:680px}
+.public-hero h1 span{color:#0f766e}
+.public-hero-copy>p:not(.eyebrow){max-width:560px;color:#647783;font-size:17px;line-height:1.75;margin:22px 0 26px}
+.hero-cta{padding:14px 22px;border-radius:12px;font-size:14px}
+.hero-cta span{font-size:19px;margin-left:10px}
+.public-hero-actions .link-button{margin:0}
+.public-proof{display:flex;flex-wrap:wrap;gap:10px 18px;margin-top:30px;color:#59717c;font-size:12px;font-weight:650}
+.public-proof span::first-letter{color:#0f766e}
+.public-hero-art{min-height:340px;position:relative;display:grid;place-items:center;background:radial-gradient(circle,#d8f1ec 0,transparent 67%)}
+.study-card{position:relative;z-index:1;width:min(100%,390px);padding:25px;background:#fff;border:1px solid #e1eceb;border-radius:22px;box-shadow:0 24px 70px #164e631c;transform:rotate(2deg)}
+.study-card-top{display:flex;justify-content:space-between;align-items:center;color:#7b9098;font-size:9px;font-weight:800;letter-spacing:1.5px}
+.study-dot{width:9px;height:9px;border-radius:50%;background:#20a58f;box-shadow:0 0 0 5px #20a58f1a}
+.study-card-title{font-size:24px;font-weight:800;margin:28px 0 14px}
+.study-progress{height:11px;border-radius:30px;background:#edf3f3;overflow:hidden}
+.study-progress span{display:block;width:72%;height:100%;border-radius:inherit;background:linear-gradient(90deg,#0f766e,#42bba5)}
+.study-card-stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:24px}
+.study-card-stats div{padding:14px;background:#f5f9f9;border-radius:12px}
+.study-card-stats b,.study-card-stats small{display:block}
+.study-card-stats b{font-size:14px;color:#164e63}
+.study-card-stats small{font-size:11px;color:#82939a;margin-top:5px}
+.study-check{margin-top:18px;padding:12px;border-radius:10px;background:#eaf7f3;color:#0f766e;font-size:11px;font-weight:700}
+.hero-orbit{position:absolute;border:1px solid #9fd9ce;border-radius:50%;transform:rotate(-24deg)}
+.orbit-one{width:420px;height:220px}
+.orbit-two{width:470px;height:270px;transform:rotate(35deg);border-color:#c2e5de}
+.public-features,.public-faq{max-width:1200px;margin:auto;padding:56px 5vw}
+.public-section-heading{text-align:center;max-width:660px;margin:0 auto 30px}
+.public-section-heading h2{font-size:clamp(26px,3vw,36px);letter-spacing:-1px;margin:0 0 10px}
+.public-section-heading>p:last-child{color:#71838c;line-height:1.65;margin:0}
+.public-feature-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.public-feature-grid article{padding:22px;background:#fff;border:1px solid #e4ecef;border-radius:15px}
+.public-feature-grid article>span{font-size:11px;color:#0f766e;font-weight:850;letter-spacing:1px}
+.public-feature-grid h3{font-size:16px;margin:18px 0 8px}
+.public-feature-grid p{font-size:13px;line-height:1.65;color:#71818a;margin:0}
+.public-faq{padding-top:40px;padding-bottom:70px}
+.faq-list{max-width:820px;margin:auto;border-top:1px solid #dfe8eb}
+.faq-list details{border-bottom:1px solid #dfe8eb;padding:18px 4px}
+.faq-list summary{font-weight:750;cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:18px}
+.faq-list summary::-webkit-details-marker{display:none}
+.faq-list summary::after{content:"+";color:#0f766e;font-size:20px;line-height:1}
+.faq-list details[open] summary::after{content:"−"}
+.faq-list details p{color:#71818a;line-height:1.7;font-size:13px;max-width:720px;margin:13px 0 0}
+.public-bottom-cta{max-width:1100px;margin:0 auto 50px;padding:32px 36px;background:linear-gradient(110deg,#164e63,#0f766e);border-radius:20px;color:#fff;display:flex;align-items:center;justify-content:space-between;gap:24px}
+.public-bottom-cta .eyebrow{color:#bce8df}
+.public-bottom-cta h2{font-size:25px;margin:0 0 8px;letter-spacing:-.6px}
+.public-bottom-cta p:last-child{color:#d6e9e8;margin:0;font-size:13px}
+.public-bottom-cta .primary{background:#fff;color:#164e63;white-space:nowrap}
+.public-footer{text-align:center;padding:22px;color:#83939a;font-size:11px;border-top:1px solid #e6edef}
+.auth-back{margin:0 0 18px!important;padding:0!important}
+@media(max-width:850px){.public-hero{grid-template-columns:1fr;padding-top:35px;gap:10px}.public-hero-art{min-height:300px}.public-feature-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.public-bottom-cta{margin-left:5vw;margin-right:5vw}}
+@media(max-width:560px){.public-nav{padding:14px 18px}.public-nav-actions{gap:7px}.public-nav-actions button{padding:9px 11px;font-size:12px}.public-brand{font-size:14px}.public-brand .brand-mark{width:38px;height:38px}.public-hero{padding:36px 20px 48px}.public-hero h1{font-size:41px;letter-spacing:-1.8px}.public-hero-copy>p:not(.eyebrow){font-size:15px}.public-hero-actions{align-items:flex-start;flex-direction:column}.public-proof{gap:8px 12px}.public-hero-art{min-height:270px}.study-card{padding:19px}.orbit-one{width:310px;height:180px}.orbit-two{width:340px;height:220px}.public-features,.public-faq{padding:38px 20px}.public-feature-grid{grid-template-columns:1fr}.public-feature-grid article{padding:18px}.public-bottom-cta{margin:0 14px 32px;padding:24px;align-items:flex-start;flex-direction:column}.public-bottom-cta h2{font-size:22px}}
