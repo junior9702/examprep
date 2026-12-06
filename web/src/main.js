@@ -632,7 +632,8 @@ function render() {
       statCard(user.role === "administrator" ? "Courses" : "Submissions", user.role === "administrator" ? state.stats.courses : state.stats.submissions) +
       statCard(user.role === "administrator" ? "Lessons" : "Awaiting grading", user.role === "administrator" ? state.stats.lessons : state.stats.pending_grading) +
       '</div><div class="section-heading"><h2>Assignment workspace</h2></div>' + assignmentManager();
-  } else if (tab === "finance" && ["administrator","school_admin"].includes(user.role)) { html = schoolFinanceWorkspace();\n  } else if (tab === "hr" && ["administrator","school_admin"].includes(user.role)) { html = schoolHrWorkspace();
+  } else if (tab === "finance" && ["administrator","school_admin"].includes(user.role)) { html = schoolFinanceWorkspace();
+  } else if (tab === "hr" && ["administrator","school_admin"].includes(user.role)) { html = schoolHrWorkspace();
   } else if (tab === "fees" && ["student","parent"].includes(user.role)) { html = feeAccountWorkspace();
   } else if (tab === "interventions") { html = interventionsWorkspace();
   } else if (tab === "study-plan" && user.role === "student") {
