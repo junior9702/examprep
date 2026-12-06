@@ -1001,6 +1001,88 @@ def school_student_register(
     return {"total": total, "students": result, "limit": limit, "offset": offset}
 
 
+
+@router.get("/api/admin/schools/{school_id}/students/export")
+def export_school_student_register(
+    school_id: int, status: str | None = None,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    school = db.get(models.School, school_id)
+    if not school:
+        raise HTTPException(404, "School not found")
+    query = select(models.StudentAdmissionRecord, models.User).join(
+        models.User, models.User.id == models.StudentAdmissionRecord.student_id
+    ).where(models.StudentAdmissionRecord.school_id == school_id)
+    if status:
+        if status not in {"active", "withdrawn", "graduated", "transferred"}:
+            raise HTTPException(400, "Invalid admission status filter")
+        query = query.where(models.StudentAdmissionRecord.status == status)
+    rows = db.execute(query.order_by(models.User.full_name).limit(5000)).all()
+    output = []
+    for record, student in rows:
+        profile = db.scalar(select(models.StudentProfile).where(models.StudentProfile.student_id == student.id))
+        enrollment = db.scalar(select(models.SchoolEnrollment).join(
+            models.SchoolClass, models.SchoolClass.id == models.SchoolEnrollment.class_id
+        ).where(models.SchoolEnrollment.student_id == student.id, models.SchoolClass.school_id == school_id)
+        .order_by(models.SchoolClass.academic_year.desc()))
+        current_class = db.get(models.SchoolClass, enrollment.class_id) if enrollment else None
+        output.append({
+            "student_id": student.id, "student_name": student.full_name, "email": student.email,
+            "admission_number": record.admission_number, "admission_date": record.admission_date,
+            "status": record.status, "class_name": current_class.name if current_class else "",
+            "stream": current_class.stream if current_class else "",
+            "date_of_birth": profile.date_of_birth if profile else None,
+            "gender": profile.gender if profile else "",
+            "national_student_number": profile.national_student_number if profile else "",
+            "birth_certificate_number": profile.birth_certificate_number if profile else "",
+            "county_of_origin": profile.county_of_origin if profile else "",
+            "home_address": profile.home_address if profile else "",
+            "emergency_contact_name": profile.emergency_contact_name if profile else "",
+            "emergency_contact_phone": profile.emergency_contact_phone if profile else ""
+        })
+    return {"school": school.name, "total": len(output), "students": output, "truncated": len(output) == 5000}
+
+
+@router.post("/api/admin/schools/{school_id}/students/bulk-profile-update")
+def bulk_update_school_student_profiles(
+    school_id: int, data: BulkStudentProfileUpdate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    school = db.get(models.School, school_id)
+    if not school:
+        raise HTTPException(404, "School not found")
+    if len(set(data.student_ids)) != len(data.student_ids):
+        raise HTTPException(422, "Student IDs must be unique")
+    allowed = {"county_of_origin", "home_address", "emergency_contact_name", "emergency_contact_phone"}
+    if not data.updates or set(data.updates) - allowed:
+        raise HTTPException(422, "Bulk updates may only change county, home address and emergency contact fields")
+    limits = {"county_of_origin": 100, "home_address": 300, "emergency_contact_name": 160, "emergency_contact_phone": 32}
+    updates = {key: value.strip() for key, value in data.updates.items()}
+    if any(len(value) > limits[key] for key, value in updates.items()):
+        raise HTTPException(422, "One or more profile fields exceed their allowed length")
+    admitted = set(db.scalars(select(models.StudentAdmissionRecord.student_id).where(
+        models.StudentAdmissionRecord.school_id == school_id,
+        models.StudentAdmissionRecord.student_id.in_(data.student_ids))).all())
+    enrolled = set(db.scalars(select(models.SchoolEnrollment.student_id).join(
+        models.SchoolClass, models.SchoolClass.id == models.SchoolEnrollment.class_id
+    ).where(models.SchoolClass.school_id == school_id,
+            models.SchoolEnrollment.student_id.in_(data.student_ids))).all())
+    if len(admitted | enrolled) != len(data.student_ids):
+        raise HTTPException(422, "Every selected learner must belong to this school")
+    for student_id in data.student_ids:
+        profile = db.scalar(select(models.StudentProfile).where(models.StudentProfile.student_id == student_id))
+        if not profile:
+            profile = models.StudentProfile(student_id=student_id, updated_by=admin.id)
+            db.add(profile)
+        for key, value in updates.items():
+            setattr(profile, key, value)
+        profile.updated_by = admin.id
+    db.commit()
+    return {"updated": len(data.student_ids), "student_ids": data.student_ids}
+
+
 @router.get("/api/admin/schools/{school_id}/students/duplicates")
 def school_student_duplicates(
     school_id: int,
@@ -1071,6 +1153,11 @@ class StudentProfileUpdate(BaseModel):
     medical_or_access_notes: str = Field(default="", max_length=3000)
     emergency_contact_name: str = Field(default="", max_length=160)
     emergency_contact_phone: str = Field(default="", max_length=32)
+
+
+class BulkStudentProfileUpdate(BaseModel):
+    student_ids: list[int] = Field(min_length=1, max_length=100)
+    updates: dict[str, str] = Field(min_length=1, max_length=8)
 
 
 class PreviousSchoolCreate(BaseModel):
