@@ -517,12 +517,15 @@ function feeAccountWorkspace() {
             '<button class="secondary" data-print-receipt="' + payment.id + '" data-receipt-invoice="' + invoice.id + '">Print receipt</button></div>'
           ).join("") + '</details>'
         : '<p class="muted small-text">No payments recorded yet.</p>';
+      const bankAccountsHtml = (invoice.bank_accounts || []).length
+        ? '<details><summary>School bank transfer details</summary>' + invoice.bank_accounts.map(bank => '<div class="review-row"><div><b>' + esc(bank.bank_name) + ' · ' + esc(bank.account_name) + '</b><small>Account: ' + esc(bank.account_number) + ' · Branch: ' + esc(bank.branch_name || "Not specified") + ' · ' + esc(bank.payment_instructions || "Use the invoice payment reference above") + '</small></div></div>').join("") + '</details>'
+        : '<p class="muted small-text">The school has not published bank transfer details yet.</p>';
       return '<div class="fee-invoice"><div class="panel-head"><div><b>' + esc(invoice.description) +
         '</b><small>' + esc(invoice.academic_year) + ' · ' + esc(invoice.term_name || "Fee") +
         ' · Due ' + esc(invoice.due_date) + '</small></div><span class="pill">' + esc(invoice.status) +
         '</span></div><div class="fee-amounts"><span>Charged <b>' + kes(invoice.amount_kes) +
         '</b></span><span>Paid <b>' + kes(invoice.paid_kes) + '</b></span><span>Balance <b>' +
-        kes(invoice.balance_kes) + '</b></span></div><p class="small-text"><b>Bank transfer reference:</b> <code>' + esc(invoice.payment_reference || ("EPF-" + invoice.school_id + "-" + invoice.id)) + '</code>. Include this reference in your bank deposit narration.</p>' + payForm + receiptHtml + '</div>';
+        kes(invoice.balance_kes) + '</b></span></div><p class="small-text"><b>Bank transfer reference:</b> <code>' + esc(invoice.payment_reference || ("EPF-" + invoice.school_id + "-" + invoice.id)) + '</code>. Include this reference in your bank deposit narration.</p>' + bankAccountsHtml + payForm + receiptHtml + '</div>';
     }).join("");
     return '<article class="panel"><h3>' + esc(account.name) + '</h3><div class="stats-grid">' +
       statCard("Billed", kes(account.account.summary?.billed_kes)) +
