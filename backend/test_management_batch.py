@@ -1208,7 +1208,52 @@ with TestClient(app) as client:
 
     # CBC outcomes and learner evidence portfolio.
     with SessionLocal() as db:
-        communication_school_id = db.get(models.SchoolClass, communication_class_id).school_id
+        communication_class = db.get(models.SchoolClass, communication_class_id)
+        communication_school_id = communication_class.school_id
+        finance_year = communication_class.academic_year
+    fee_charge = client.post(f"/api/admin/schools/{communication_school_id}/fee-charges",
+        headers=admin_headers, json={"class_id":communication_class_id,
+        "academic_year":finance_year,"term_name":"Term 1","description":"Tuition fee",
+        "amount_kes":5000,"due_date":(date.today()+timedelta(days=30)).isoformat()})
+    check(fee_charge.status_code == 201, "Administrator creates a school fee schedule")
+    fee_charge_id = fee_charge.json()["id"]
+    generated_invoices = client.post(f"/api/admin/fee-charges/{fee_charge_id}/generate-invoices", headers=admin_headers)
+    check(generated_invoices.status_code == 200 and generated_invoices.json()["created_invoices"] >= 1,
+          "Fee schedule generates invoices for enrolled learners")
+    repeated_generation = client.post(f"/api/admin/fee-charges/{fee_charge_id}/generate-invoices", headers=admin_headers)
+    check(repeated_generation.status_code == 200 and repeated_generation.json()["created_invoices"] == 0,
+          "Invoice generation is idempotent and does not duplicate learner invoices")
+    school_ledger = client.get(f"/api/admin/schools/{communication_school_id}/fee-ledger?student_id={communication_student_id}", headers=admin_headers)
+    check(school_ledger.status_code == 200 and len(school_ledger.json()["invoices"]) == 1,
+          "Administrator can view the learner fee ledger")
+    fee_invoice_id = school_ledger.json()["invoices"][0]["id"]
+    fee_payment = client.post(f"/api/admin/fee-invoices/{fee_invoice_id}/payments", headers=admin_headers,
+        json={"receipt_number":"TEST-FEE-001","amount_kes":1500,"payment_method":"mpesa",
+        "transaction_reference":"TEST-MPESA-001","payer_name":"Test Parent"})
+    check(fee_payment.status_code == 201 and fee_payment.json()["balance_kes"] == 3500,
+          "Administrator records a partial M-Pesa payment and gets the remaining balance")
+    duplicate_fee_payment = client.post(f"/api/admin/fee-invoices/{fee_invoice_id}/payments", headers=admin_headers,
+        json={"receipt_number":"TEST-FEE-002","amount_kes":500,"payment_method":"mpesa",
+        "transaction_reference":"TEST-MPESA-001"})
+    check(duplicate_fee_payment.status_code == 409,
+          "Duplicate payment transaction references are rejected")
+    parent_fee_account = client.get(f"/api/parent/students/{communication_student_id}/fee-account", headers=parent_headers)
+    check(parent_fee_account.status_code == 200 and parent_fee_account.json()["summary"]["balance_kes"] == 3500,
+          "Linked parent sees the learner's fee balance and payment receipt")
+    student_fee_account = client.get("/api/student/fee-account", headers=student_headers)
+    check(student_fee_account.status_code == 200 and student_fee_account.json()["summary"]["paid_kes"] == 1500,
+          "Learner can view their own fee account")
+    unauthorised_fee_ledger = client.get(f"/api/admin/schools/{communication_school_id}/fee-ledger")
+    check(unauthorised_fee_ledger.status_code == 401,
+          "School finance ledger requires administrator authentication")
+    overpayment = client.post(f"/api/admin/fee-invoices/{fee_invoice_id}/payments", headers=admin_headers,
+        json={"receipt_number":"TEST-FEE-003","amount_kes":4000,"payment_method":"cash"})
+    check(overpayment.status_code == 422, "Payments above the outstanding invoice balance are rejected")
+    final_fee_payment = client.post(f"/api/admin/fee-invoices/{fee_invoice_id}/payments", headers=admin_headers,
+        json={"receipt_number":"TEST-FEE-004","amount_kes":3500,"payment_method":"cash"})
+    final_fee_ledger = client.get(f"/api/admin/schools/{communication_school_id}/fee-ledger?student_id={communication_student_id}", headers=admin_headers)
+    check(final_fee_payment.status_code == 201 and final_fee_ledger.json()["invoices"][0]["status"] == "paid",
+          "Fully settled invoice is marked paid in the ledger")
     outcome_response = client.post(f"/api/admin/schools/{communication_school_id}/competencies",
         headers=admin_headers, json={"class_level":"Grade 8","learning_area":"Mathematics",
         "strand":"Numbers","sub_strand":"Fractions",
