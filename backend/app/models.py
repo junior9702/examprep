@@ -907,7 +907,7 @@ class SchoolStaffProfile(Base):
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
-    __table_args__ = (UniqueConstraint("school_id", "user_id"), UniqueConstraint("school_id", "staff_number"))
+    __table_args__ = (UniqueConstraint("school_id", "user_id"),)
 
 
 class StaffLeaveRequest(Base):
