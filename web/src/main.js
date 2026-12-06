@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], parentStudyPlan: null, studyPlan: null, teacherLiveSessions: [], studentLiveSessions: [], parentLiveSessions: [], timetable: [], timetableSubstitutions: [], calendarEvents: [], announcements: [], communicationThreads: [], selectedCommunicationThread: 0, communicationMessages: [], wellbeingCases: [], myWellbeingReports: [], cbcPortfolio: [], cbcParentPortfolios: {}, cbcOutcomesBySchool: {}, cbcOutcomes: [], cbcRoster: [], cbcAssessments: [], cbcClassId: 0, selectedWellbeingCase: 0, wellbeingDetail: null, quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], attendanceHistory: {}, classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], parentStudyPlan: null, studyPlan: null, teacherLiveSessions: [], studentLiveSessions: [], parentLiveSessions: [], timetable: [], timetableSubstitutions: [], calendarEvents: [], announcements: [], communicationThreads: [], selectedCommunicationThread: 0, communicationMessages: [], wellbeingCases: [], myWellbeingReports: [], cbcPortfolio: [], cbcParentPortfolios: {}, cbcOutcomesBySchool: {}, cbcOutcomes: [], cbcRoster: [], cbcAssessments: [], cbcClassId: 0, selectedWellbeingCase: 0, wellbeingDetail: null, quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -531,7 +531,7 @@ function attendanceWorkspace() {
     html += state.attendanceRoster.map(student => {
       const existing = state.attendanceRecords.find(row => row.student_id === student.id);
       const status = existing?.status || 'present';
-      return '<form class="attendance-row" data-attendance-student="' + student.id + '"><div class="attendance-student"><b>' + esc(student.full_name) + '</b><small>' + esc(student.email) + (existing ? ' · Recorded: ' + esc(existing.status) : ' · Not yet recorded') + '</small></div><select name="status" aria-label="Attendance status for ' + esc(student.full_name) + '"><option value="present" ' + (status === 'present' ? 'selected' : '') + '>Present</option><option value="absent" ' + (status === 'absent' ? 'selected' : '') + '>Absent</option><option value="late" ' + (status === 'late' ? 'selected' : '') + '>Late</option><option value="excused" ' + (status === 'excused' ? 'selected' : '') + '>Excused</option></select><input name="note" maxlength="500" placeholder="Optional note" value="' + esc(existing?.note || '') + '"><button class="secondary" ' + (existing ? 'disabled' : '') + '>' + (existing ? 'Saved' : 'Save') + '</button></form>';
+      return '<div class="attendance-entry"><form class="attendance-row" data-attendance-student="' + student.id + '" data-attendance-record="' + (existing?.id || '') + '"><div class="attendance-student"><b>' + esc(student.full_name) + '</b><small>' + esc(student.email) + (existing ? ' · Recorded: ' + esc(existing.status) : ' · Not yet recorded') + '</small></div><select name="status" aria-label="Attendance status for ' + esc(student.full_name) + '"><option value="present" ' + (status === 'present' ? 'selected' : '') + '>Present</option><option value="absent" ' + (status === 'absent' ? 'selected' : '') + '>Absent</option><option value="late" ' + (status === 'late' ? 'selected' : '') + '>Late</option><option value="excused" ' + (status === 'excused' ? 'selected' : '') + '>Excused</option></select><input name="note" maxlength="500" placeholder="Optional note" value="' + esc(existing?.note || '') + '">' + (existing ? '<input name="correction_reason" maxlength="500" minlength="5" placeholder="Reason for correction (required)" required>' : '') + '<button class="secondary">' + (existing ? 'Save correction' : 'Save attendance') + '</button>' + (existing ? '<button type="button" class="secondary" data-attendance-history="' + existing.id + '">History</button>' : '') + '</form>' + (existing && state.attendanceHistory[existing.id] ? '<div class="attendance-history"><b>Correction history</b>' + state.attendanceHistory[existing.id].map(change => '<p><small>' + esc(change.changed_at) + ' · ' + esc(change.changed_by) + '</small><br>' + esc(change.old_status) + ' → ' + esc(change.new_status) + ' · ' + esc(change.reason) + '</p>').join('') + '</div>' : '') + '</div>';
     }).join('');
     html += '</div>';
   }
@@ -1140,13 +1140,30 @@ const studyTaskForm = document.querySelector("#study-task-form");
     const data = new FormData(form);
     const studentId = Number(form.dataset.attendanceStudent);
     const existing = state.attendanceRecords.find(row => row.student_id === studentId);
-    if (existing) { state.error = "This attendance entry is already saved. Editing with an audit history will be added next."; render(); return; }
     try {
-      await request("/api/classes/" + state.attendanceClassId + "/attendance", { method:"POST", body:JSON.stringify({
-        student_id: studentId, attendance_date: state.attendanceDate, status: data.get("status"), note: data.get("note") || ""
-      }) });
+      if (existing) {
+        const reason = String(data.get("correction_reason") || "").trim();
+        if (reason.length < 5) throw new Error("Enter a reason of at least 5 characters for this correction.");
+        await request("/api/classes/" + state.attendanceClassId + "/attendance/" + existing.id + "/corrections", { method:"PATCH", body:JSON.stringify({
+          status: data.get("status"), note: data.get("note") || "", reason
+        }) });
+        state.attendanceHistory[existing.id] = undefined;
+        state.message = "Attendance corrected and audit history saved.";
+      } else {
+        await request("/api/classes/" + state.attendanceClassId + "/attendance", { method:"POST", body:JSON.stringify({
+          student_id: studentId, attendance_date: state.attendanceDate, status: data.get("status"), note: data.get("note") || ""
+        }) });
+        state.message = "Attendance saved.";
+      }
       state.attendanceRecords = await request("/api/classes/" + state.attendanceClassId + "/attendance?attendance_date=" + encodeURIComponent(state.attendanceDate));
-      state.message = "Attendance saved.";
+      render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
+
+  document.querySelectorAll("[data-attendance-history]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      const recordId = Number(button.dataset.attendanceHistory);
+      state.attendanceHistory[recordId] = await request("/api/classes/" + state.attendanceClassId + "/attendance/" + recordId + "/history");
       render();
     } catch (error) { state.error = error.message; render(); }
   }));
