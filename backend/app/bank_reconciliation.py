@@ -153,15 +153,18 @@ async def import_bank_statement(school_id: int, account_id: int,
     matched = review = duplicate = 0
     for ref, amount, date_value, desc, narration in parsed:
         status, invoice_id, payment_id, note = "unmatched", None, None, "No exact ExamPrep invoice reference found"
-        if ref in seen or db.scalar(select(models.BankStatementTransaction.id).where(
+        already_imported = (ref in seen or db.scalar(select(models.BankStatementTransaction.id).where(
             models.BankStatementTransaction.bank_account_id == account_id,
             models.BankStatementTransaction.transaction_reference == ref
-        )):
-            status, note = "duplicate", "This bank transaction reference has already been imported"
+        )) or db.scalar(select(models.StudentFeePayment.id).where(
+            models.StudentFeePayment.school_id == school_id,
+            models.StudentFeePayment.transaction_reference == ref
+        )))
+        if already_imported:
             duplicate += 1
-        else:
-            seen.add(ref)
-            reference_text = " ".join((ref, desc, narration))
+            continue
+        seen.add(ref)
+        reference_text = " ".join((ref, desc, narration))
             invoice = invoice_from_reference(reference_text, school_id, db)
             if invoice:
                 invoice_id = invoice.id
