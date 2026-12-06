@@ -1808,8 +1808,8 @@ with TestClient(app) as client:
     bank_invoice = next(x for x in bank_ledger.json()["invoices"]
                         if x["description"] == "Bank reconciliation test fee")
     bank_reference = f"EPF-{communication_school_id}-{bank_invoice['id']}"
-    statement_csv = ("Transaction ID,Date,Description,Reference,Credit\\n"
-                     f"BANKTXN-TEST-001,{date.today().isoformat()},School fees,{bank_reference},1500\\n")
+    statement_csv = ("Transaction ID,Date,Description,Reference,Credit\n"
+                     f"BANKTXN-TEST-001,{date.today().isoformat()},School fees,{bank_reference},1500\n")
     imported_statement = client.post(
         f"/api/admin/schools/{communication_school_id}/bank-accounts/{bank_account_id}/statement-imports",
         headers=school_admin_headers,
