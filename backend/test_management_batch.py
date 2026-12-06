@@ -1306,5 +1306,42 @@ with TestClient(app) as client:
     check(missing_reason.status_code == 422,
           "Attendance correction requires a reason")
 
+
+    # Bulk roster imports resolve existing accounts and report duplicates safely.
+    bulk_students = client.post(
+        f"/api/admin/classes/{class_id}/bulk-students",
+        headers=admin_headers,
+        json={"rows":[
+            {"email":"second-student@example.com"},
+            {"email":"second-student@example.com"},
+            {"email":"missing@example.com"}
+        ]}
+    )
+    check(bulk_students.status_code == 200
+          and bulk_students.json()["imported"] == 1
+          and bulk_students.json()["skipped"] == 2,
+          "Administrator can bulk-enrol existing students with duplicate and missing-account reporting")
+    bulk_teachers = client.post(
+        f"/api/admin/classes/{class_id}/bulk-teachers",
+        headers=admin_headers,
+        json={"rows":[{"email":"teacher@example.com","subject":"Mathematics"}]}
+    )
+    check(bulk_teachers.status_code == 200 and bulk_teachers.json()["imported"] == 1,
+          "Administrator can bulk-assign existing teachers by CSV email and subject")
+    student_bulk_denied = client.post(
+        f"/api/admin/classes/{class_id}/bulk-students",
+        headers=student_headers,
+        json={"rows":[{"email":"second-student@example.com"}]}
+    )
+    check(student_bulk_denied.status_code == 403,
+          "Students cannot perform bulk roster imports")
+    empty_bulk = client.post(
+        f"/api/admin/classes/{class_id}/bulk-students",
+        headers=admin_headers,
+        json={"rows":[]}
+    )
+    check(empty_bulk.status_code == 422,
+          "Bulk roster import rejects an empty file")
+
     print("\\nALL MANAGEMENT API TESTS PASSED")
 temp_dir.cleanup()
