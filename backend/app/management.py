@@ -4368,6 +4368,18 @@ def _fee_invoice_data(invoice: models.StudentFeeInvoice, db: Session):
     }
 
 
+@router.get("/api/admin/schools/{school_id}/finance-options")
+def school_finance_options(school_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))):
+    if not db.get(models.School, school_id):
+        raise HTTPException(404, "School not found")
+    classes = db.scalars(select(models.SchoolClass).where(
+        models.SchoolClass.school_id == school_id).order_by(
+        models.SchoolClass.academic_year.desc(), models.SchoolClass.name)).all()
+    return [{"id": c.id, "name": c.name, "academic_year": c.academic_year,
+        "stream": c.stream} for c in classes]
+
+
 @router.post("/api/admin/schools/{school_id}/fee-charges", status_code=201)
 def create_school_fee_charge(school_id: int, data: SchoolFeeChargeCreate,
     db: Session = Depends(get_db), admin: models.User = Depends(require_roles("administrator"))):
