@@ -52,7 +52,7 @@ def outstanding_balance(invoice: models.StudentFeeInvoice, db: Session) -> int:
 
 
 def find_invoice(reference: str, school_id: int, db: Session):
-    match = re.search(r"(?i)(?:EXAMPREP[- ]?)?EPF[- ](\\d+)[- ](\\d+)", reference or "")
+    match = re.search(r"(?i)(?:EXAMPREP[- ]?)?EPF[- ](\d+)[- ](\d+)", reference or "")
     if not match or int(match.group(1)) != school_id:
         return None
     return db.scalar(select(models.StudentFeeInvoice).where(
