@@ -119,6 +119,15 @@ class DisciplinaryUpdate(BaseModel):
     status: str = Field(pattern="^(open|hearing|resolved|closed)$")
 
 
+@router.get("/api/careers")
+def career_board(db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    rows = db.execute(select(models.SchoolJobVacancy, models.School.name).join(
+        models.School, models.School.id == models.SchoolJobVacancy.school_id
+    ).where(models.School.is_active.is_(True), models.SchoolJobVacancy.status == "open")
+      .order_by(models.SchoolJobVacancy.created_at.desc()).limit(500)).all()
+    return [{**vacancy_json(vacancy), "school_name": school_name} for vacancy, school_name in rows]
+
+
 @router.get("/api/schools/{school_id}/careers")
 def public_vacancies(school_id: int, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
     school = db.get(models.School, school_id)
