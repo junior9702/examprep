@@ -643,6 +643,79 @@ def list_school_classes(
     ]
 
 
+
+class BulkRosterRow(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    subject: str = Field(default="", max_length=120)
+
+
+class BulkRosterImport(BaseModel):
+    rows: list[BulkRosterRow] = Field(min_length=1, max_length=500)
+
+
+def import_roster_rows(class_id: int, rows: list[BulkRosterRow], role: str, db: Session):
+    school_class = db.get(models.SchoolClass, class_id)
+    if not school_class:
+        raise HTTPException(404, "Class not found")
+    seen = set()
+    results = []
+    for index, row in enumerate(rows, start=1):
+        email = row.email.strip().lower()
+        if email in seen:
+            results.append({"row": index, "email": email, "status": "skipped", "reason": "Duplicate email in this file"})
+            continue
+        seen.add(email)
+        user = db.scalar(select(models.User).where(func.lower(models.User.email) == email))
+        if not user or not user.is_active or user.role != role:
+            results.append({"row": index, "email": email, "status": "skipped", "reason": f"No active {role} account found"})
+            continue
+        if role == "student":
+            existing = db.scalar(select(models.SchoolEnrollment).where(
+                models.SchoolEnrollment.class_id == class_id,
+                models.SchoolEnrollment.student_id == user.id
+            ))
+            if existing:
+                results.append({"row": index, "email": email, "status": "skipped", "reason": "Already enrolled in this class"})
+                continue
+            db.add(models.SchoolEnrollment(class_id=class_id, student_id=user.id))
+        else:
+            subject = row.subject.strip()
+            existing = db.scalar(select(models.TeacherClassAssignment).where(
+                models.TeacherClassAssignment.class_id == class_id,
+                models.TeacherClassAssignment.teacher_id == user.id,
+                models.TeacherClassAssignment.subject == subject
+            ))
+            if existing:
+                results.append({"row": index, "email": email, "status": "skipped", "reason": "Already assigned to this class and subject"})
+                continue
+            db.add(models.TeacherClassAssignment(class_id=class_id, teacher_id=user.id, subject=subject))
+        try:
+            db.commit()
+            results.append({"row": index, "email": email, "status": "imported", "name": user.full_name})
+        except Exception:
+            db.rollback()
+            results.append({"row": index, "email": email, "status": "skipped", "reason": "Could not save this row"})
+    imported = sum(item["status"] == "imported" for item in results)
+    return {"class_id": class_id, "role": role, "total": len(rows), "imported": imported,
+            "skipped": len(results) - imported, "results": results}
+
+
+@router.post("/api/admin/classes/{class_id}/bulk-students")
+def bulk_enrol_students(class_id: int, data: BulkRosterImport,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    return import_roster_rows(class_id, data.rows, "student", db)
+
+
+@router.post("/api/admin/classes/{class_id}/bulk-teachers")
+def bulk_assign_teachers(class_id: int, data: BulkRosterImport,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    return import_roster_rows(class_id, data.rows, "teacher", db)
+
+
 @router.post("/api/admin/classes/{class_id}/students", status_code=201)
 def enroll_student(
     class_id: int,
