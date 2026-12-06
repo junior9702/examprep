@@ -1768,6 +1768,85 @@ with TestClient(app) as client:
     platform_user_list_denied = client.get("/api/admin/users", headers=school_admin_headers)
     check(platform_user_list_denied.status_code == 403,
           "School administrator cannot access platform-wide user administration")
+    # Multi-bank setup and CSV statement reconciliation are tenant-scoped and idempotent.
+    bank_account_response = client.post(
+        f"/api/admin/schools/{communication_school_id}/bank-accounts",
+        headers=school_admin_headers,
+        json={"bank_name":"Equity Bank","account_name":"Communication Test School",
+              "account_number":"TEST-ACC-001","branch_name":"Migori",
+              "currency":"KES","payment_instructions":"Use the invoice reference"}
+    )
+    check(bank_account_response.status_code == 201,
+          "School administrator can register a bank account for their school")
+    bank_account_id = bank_account_response.json()["account"]["id"]
+    bank_list = client.get(
+        f"/api/admin/schools/{communication_school_id}/bank-accounts",
+        headers=school_admin_headers)
+    check(bank_list.status_code == 200 and len(bank_list.json()["accounts"]) == 1,
+          "School administrator can list their school's bank accounts")
+    foreign_bank_list = client.get(
+        f"/api/admin/schools/{second_school_id}/bank-accounts",
+        headers=school_admin_headers)
+    check(foreign_bank_list.status_code == 403,
+          "School administrator cannot view another school's bank accounts")
+
+    bank_charge = client.post(
+        f"/api/admin/schools/{communication_school_id}/fee-charges",
+        headers=admin_headers,
+        json={"class_id":communication_class_id,"academic_year":finance_year,
+              "term_name":"Term 1","description":"Bank reconciliation test fee",
+              "amount_kes":3000,"due_date":(date.today()+timedelta(days=30)).isoformat()})
+    check(bank_charge.status_code == 201, "Create a separate invoice for bank reconciliation testing")
+    bank_generated = client.post(
+        f"/api/admin/fee-charges/{bank_charge.json()['id']}/generate-invoices",
+        headers=admin_headers)
+    check(bank_generated.status_code == 200 and bank_generated.json()["created_invoices"] >= 1,
+          "Generate learner invoice for bank reconciliation")
+    bank_ledger = client.get(
+        f"/api/admin/schools/{communication_school_id}/fee-ledger?student_id={communication_student_id}",
+        headers=admin_headers)
+    bank_invoice = next(x for x in bank_ledger.json()["invoices"]
+                        if x["description"] == "Bank reconciliation test fee")
+    bank_reference = f"EPF-{communication_school_id}-{bank_invoice['id']}"
+    statement_csv = ("Transaction ID,Date,Description,Reference,Credit\\n"
+                     f"BANKTXN-TEST-001,{date.today().isoformat()},School fees,{bank_reference},1500\\n")
+    imported_statement = client.post(
+        f"/api/admin/schools/{communication_school_id}/bank-accounts/{bank_account_id}/statement-imports",
+        headers=school_admin_headers,
+        files={"file":("equity-statement.csv",statement_csv,"text/csv")})
+    check(imported_statement.status_code == 201
+          and imported_statement.json()["matched"] == 1
+          and imported_statement.json()["needs_review"] == 0,
+          "CSV statement import automatically matches exact invoice references")
+    duplicate_statement = client.post(
+        f"/api/admin/schools/{communication_school_id}/bank-accounts/{bank_account_id}/statement-imports",
+        headers=school_admin_headers,
+        files={"file":("equity-statement-again.csv",statement_csv,"text/csv")})
+    check(duplicate_statement.status_code == 201
+          and duplicate_statement.json()["duplicates"] == 1
+          and duplicate_statement.json()["matched"] == 0,
+          "Re-importing a bank transaction is idempotent and does not create another payment")
+    reconciled_ledger = client.get(
+        f"/api/admin/schools/{communication_school_id}/fee-ledger?student_id={communication_student_id}",
+        headers=admin_headers)
+    reconciled_invoice = next(x for x in reconciled_ledger.json()["invoices"]
+                              if x["id"] == bank_invoice["id"])
+    check(reconciled_invoice["paid_kes"] == 1500
+          and reconciled_invoice["balance_kes"] == 1500,
+          "Bank statement payment updates the learner fee balance")
+    bank_reconciliation = client.get(
+        f"/api/admin/schools/{communication_school_id}/bank-reconciliation",
+        headers=school_admin_headers)
+    check(bank_reconciliation.status_code == 200
+          and len(bank_reconciliation.json()["transactions"]) == 1
+          and bank_reconciliation.json()["transactions"][0]["status"] == "matched",
+          "School administrator can review reconciled bank transactions")
+    foreign_reconciliation = client.get(
+        f"/api/admin/schools/{second_school_id}/bank-reconciliation",
+        headers=school_admin_headers)
+    check(foreign_reconciliation.status_code == 403,
+          "School administrator cannot view another school's bank reconciliation")
+
     school_admin_removed = client.delete(
         f"/api/admin/schools/{communication_school_id}/administrators/{assigned_school_admin.json()['user_id']}",
         headers=admin_headers)
