@@ -222,12 +222,12 @@ async function refresh() {
 }
 
 function shell(content) {
-  const nav = user.role === "guest" ? [["dashboard","Guest home"],["materials","My uploads"]] : user.role === "school_admin" ? [["dashboard","Overview"],["school-profile","School profile"],["announcements","Announcements"],["materials","Learning materials"],["hr","Staff & HR"],["finance","Finance & fees"],["payroll","Payroll"]] : user.role === "administrator" ? [["dashboard","Overview"],["registered-schools","Registered schools"]] : [["dashboard","Overview"],["announcements","Announcements"]];
+  const nav = user.role === "guest" ? [["dashboard","Guest home"],["materials","My uploads"]] : user.role === "school_admin" ? [["dashboard","Overview"],["school-profile","School profile"],["materials","Learning materials"],["hr","Staff & HR"],["finance","Finance & fees"],["payroll","Payroll"]] : user.role === "administrator" ? [["dashboard","Overview"],["registered-schools","Registered schools"]] : [["dashboard","Overview"],["announcements","Announcements"]];
   if (user.role === "student") nav.push(["fees","My fees"],["interventions","My support plan"],["competencies","CBC portfolio"],["wellbeing","Wellbeing & support"],["study-plan","Study planner"],["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"],["live-classroom","Live classroom"],["timetable","Timetable"]);
   if (user.role === "parent") nav.push(["fees","School fees"],["interventions","Learning support"],["competencies","CBC portfolios"],["wellbeing","Wellbeing & support"],["parent","My children"],["timetable","Timetable"],["communication","Messages"]);
   if (user.role === "teacher") nav.push(["careers","Job opportunities"],["interventions","Learner interventions"],["competencies","CBC assessment"],["wellbeing","Safeguarding cases"],["communication","Messages"],["teaching","Teaching workspace"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"],["hr","Staff & HR"],["payroll","Payroll & payslips"]);
   if (user.role === "teacher") nav.push(["assignments","Assignments"],["materials","Study materials"]);
-  if (user.role === "school_admin") nav.push(["assignments","Assignments"]);
+
 
 
   const navIcons = {dashboard:"⌂",announcements:"◉",fees:"▤",interventions:"✳",competencies:"✦",wellbeing:"♡","study-plan":"◷",learning:"▱",practice:"✎","exam-results":"▥","live-classroom":"◉",timetable:"▦",communication:"✉",careers:"↗",teaching:"▣",attendance:"✓",exams:"▤",reports:"▥",analytics:"⌁",hr:"♙",payroll:"▧",assignments:"☷",materials:"▤",finance:"◈",people:"♧",schools:"⌂"};
