@@ -334,3 +334,9 @@ app.include_router(school_payments_router)
 
 from .school_fee_payments import router as school_fee_payments_router
 app.include_router(school_fee_payments_router)
+
+from .school_bank_accounts import router as school_bank_accounts_router
+app.include_router(school_bank_accounts_router)
+
+from .bank_reconciliation import router as bank_reconciliation_router
+app.include_router(bank_reconciliation_router)
