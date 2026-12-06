@@ -569,3 +569,36 @@ tr:last-child td{border-bottom:0}
 .teacher-authoring-form .primary{justify-self:start;padding:9px 13px;font-size:10px}
 @media(max-width:1000px){.workspace-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.attendance-row{grid-template-columns:minmax(150px,1fr) minmax(100px,.5fr) minmax(130px,.8fr)}.attendance-row button{justify-self:start}.teacher-course-grid{grid-template-columns:1fr}}
 @media(max-width:650px){.workspace-hero{padding:22px 19px;border-radius:17px}.workspace-hero-icon{width:55px;height:55px;flex-basis:55px;border-radius:17px;font-size:23px}.workspace-hero h2{font-size:23px}.workspace-stat-grid{gap:8px;margin:12px 0 20px}.workspace-stat-grid article{padding:13px}.workspace-stat-grid article b{font-size:22px}.workspace-section{padding:15px;margin:18px 0}.workspace-filter-panel{grid-template-columns:1fr}.workspace-filter-panel .primary{width:100%}.attendance-row{grid-template-columns:1fr 1fr;gap:8px}.attendance-student{grid-column:1/-1}.attendance-row input{grid-column:1/-1}.attendance-row button{width:100%}.workspace-section-heading{align-items:flex-start}.teacher-course-card{padding:14px}}
+
+
+/* ExamPrep role workspaces: clearer navigation and calm, consistent surfaces */
+.app-shell { min-height:100vh; }
+.sidebar { width:272px; background:linear-gradient(180deg,#101d39 0%,#14284b 100%); color:#eef4ff; border-right:1px solid rgba(255,255,255,.08); }
+.brand-copy { color:#fff; }
+.workspace-label { color:#9fb4d7; letter-spacing:.12em; font-size:10px; font-weight:800; }
+.side-navigation { gap:6px; padding:12px 10px 18px; }
+.nav-item { min-height:44px; border-radius:12px; color:#c7d5ee; transition:background .18s ease,color .18s ease,transform .18s ease; }
+.nav-item:hover { background:rgba(255,255,255,.09); color:#fff; transform:translateX(2px); }
+.nav-item.active { color:#fff; background:linear-gradient(100deg,rgba(66,126,240,.34),rgba(66,126,240,.12)); box-shadow:inset 3px 0 0 #7eabff; }
+.nav-icon { color:#a9c5f5; }
+.nav-item.active .nav-icon { color:#fff; }
+.sidebar-help { background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.1); border-radius:14px; }
+.user-mini { border-top:1px solid rgba(255,255,255,.13); }
+.user-mini-copy b,.user-mini-copy small { color:#eef4ff; }
+.logout-icon { color:#d5e3fb; }
+.main-area { background:#f5f7fc; }
+.topbar { background:rgba(255,255,255,.94); border-bottom:1px solid #e7ecf5; }
+.content-inner { max-width:1440px; }
+.panel,.stat-card,.workspace-section { border-color:#e5eaf3; box-shadow:0 8px 28px rgba(24,44,82,.045); }
+.upload-panel { border:1px solid #dce6f8; background:linear-gradient(135deg,#fff 0%,#f5f8ff 100%); }
+.upload-panel h3 { color:#19345f; }
+.school-card { border-left:4px solid #477be5; }
+.workspace-hero { border-radius:20px; }
+@media (max-width:900px) {
+  .sidebar { width:100%; position:relative; min-height:0; }
+  .side-navigation { display:flex; flex-direction:row; overflow-x:auto; padding:10px; }
+  .nav-item { flex:0 0 auto; white-space:nowrap; }
+  .sidebar-bottom { display:none; }
+  .app-shell { display:flex; flex-direction:column; }
+  .main-area { min-width:0; }
+}
