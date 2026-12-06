@@ -1779,6 +1779,11 @@ with TestClient(app) as client:
     check(bank_account_response.status_code == 201,
           "School administrator can register a bank account for their school")
     bank_account_id = bank_account_response.json()["account"]["id"]
+    learner_fee_account = client.get("/api/student/fee-account", headers=student_headers)
+    check(learner_fee_account.status_code == 200
+          and any(any(account["account_number"] == "TEST-ACC-001" for account in invoice.get("bank_accounts", []))
+                  for invoice in learner_fee_account.json()["invoices"]),
+          "Learner fee invoices display the school's active bank transfer details")
     bank_list = client.get(
         f"/api/admin/schools/{communication_school_id}/bank-accounts",
         headers=school_admin_headers)
