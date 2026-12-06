@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select, func
+from sqlalchemy import select, func, inspect, text
 from sqlalchemy.orm import Session
 from .config import settings
 from .database import Base, engine, get_db
@@ -15,6 +15,10 @@ from .security import hash_password, verify_password, create_access_token, decod
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    # Lightweight forward migration for existing deployments; create_all does not alter existing tables.
+    if "school_id" not in {column["name"] for column in inspect(engine).get_columns("file_assets")}:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE file_assets ADD COLUMN school_id INTEGER"))
     from .database import SessionLocal
     with SessionLocal() as db:
         defaults = [
@@ -63,6 +67,24 @@ def register(data: schemas.UserCreate, db: Session = Depends(get_db)):
     user = models.User(full_name=data.full_name.strip(), email=email, phone=data.phone, password_hash=hash_password(data.password), role=role)
     db.add(user); db.commit(); db.refresh(user)
     return {"access_token": create_access_token(user.id), "user": user}
+
+@app.post("/api/auth/guest", response_model=schemas.TokenOut, status_code=201)
+def create_guest_session(db: Session = Depends(get_db)):
+    # Guest accounts are server-created, randomised and cannot enumerate other users' private files.
+    import secrets
+    guest_key = secrets.token_hex(12)
+    user = models.User(
+        full_name="Guest Learner",
+        email=f"guest-{guest_key}@guest.examprep.invalid",
+        password_hash=hash_password(secrets.token_urlsafe(32)),
+        role="guest",
+        is_active=True,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return {"access_token": create_access_token(user.id), "user": user}
+
 
 @app.post("/api/auth/login", response_model=schemas.TokenOut)
 def login(data: schemas.LoginRequest, db: Session = Depends(get_db)):
