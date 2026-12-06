@@ -1268,5 +1268,43 @@ with TestClient(app) as client:
         headers=parent_headers)
     check(unlinked_parent_plan.status_code == 404, "Parent cannot view a study plan for an unlinked learner")
 
+
+    # Attendance corrections must preserve the previous value and a reason.
+    latest_attendance = client.get(
+        f"/api/classes/{class_id}/attendance?attendance_date=2026-12-05",
+        headers=teacher_headers
+    )
+    attendance_record_id = latest_attendance.json()[0]["id"]
+    correction = client.patch(
+        f"/api/classes/{class_id}/attendance/{attendance_record_id}/corrections",
+        headers=teacher_headers,
+        json={"status": "late", "note": "Arrived after registration",
+              "reason": "Teacher confirmed the learner arrived late."}
+    )
+    check(correction.status_code == 200 and correction.json()["status"] == "late",
+          "Assigned teacher can correct attendance with a reason")
+    correction_history = client.get(
+        f"/api/classes/{class_id}/attendance/{attendance_record_id}/history",
+        headers=teacher_headers
+    )
+    check(correction_history.status_code == 200
+          and correction_history.json()[0]["old_status"] == "present"
+          and correction_history.json()[0]["new_status"] == "late"
+          and correction_history.json()[0]["reason"] == "Teacher confirmed the learner arrived late.",
+          "Attendance correction keeps an immutable before-and-after audit entry")
+    forbidden_history = client.get(
+        f"/api/classes/{class_id}/attendance/{attendance_record_id}/history",
+        headers=student_headers
+    )
+    check(forbidden_history.status_code == 403,
+          "Students cannot access staff attendance correction history")
+    missing_reason = client.patch(
+        f"/api/classes/{class_id}/attendance/{attendance_record_id}/corrections",
+        headers=teacher_headers,
+        json={"status": "present", "note": ""}
+    )
+    check(missing_reason.status_code == 422,
+          "Attendance correction requires a reason")
+
     print("\\nALL MANAGEMENT API TESTS PASSED")
 temp_dir.cleanup()
