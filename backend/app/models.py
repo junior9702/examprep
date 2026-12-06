@@ -780,6 +780,24 @@ class SchoolPaymentChannel(Base):
     __table_args__ = (UniqueConstraint("credential_key", "channel_id"),)
 
 
+class SchoolFeePaymentAttempt(Base):
+    __tablename__ = "school_fee_payment_attempts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("student_fee_invoices.id"), index=True)
+    external_reference: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    payhero_reference: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    checkout_request_id: Mapped[str | None] = mapped_column(String(160), nullable=True, unique=True)
+    amount_kes: Mapped[int] = mapped_column(Integer)
+    phone_number: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(24), default="PENDING", index=True)
+    mpesa_receipt_number: Mapped[str | None] = mapped_column(String(40), nullable=True, unique=True)
+    result_description: Mapped[str] = mapped_column(String(500), default="")
+    callback_payload: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
+
+
 class SchoolAdminMembership(Base):
     __tablename__ = "school_admin_memberships"
     id: Mapped[int] = mapped_column(primary_key=True)
