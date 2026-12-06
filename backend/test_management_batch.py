@@ -1449,5 +1449,42 @@ with TestClient(app) as client:
     check(cross_school_bulk.status_code == 422,
           "Bulk profile updates reject learners outside the selected school")
 
+    # Learner profile audit history and private document registry.
+    profile_edit = client.put(
+        f"/api/admin/students/{second_student_user['id']}/profile",
+        headers=admin_headers,
+        json={"county_of_origin":"Kisumu","gender":"Female","home_address":"Test address"}
+    )
+    check(profile_edit.status_code == 200, "Administrator can update learner biodata")
+    profile_history = client.get(
+        f"/api/admin/students/{second_student_user['id']}/profile-history", headers=admin_headers
+    )
+    check(profile_history.status_code == 200 and any(row["field_name"] == "county_of_origin" for row in profile_history.json()),
+          "Profile edits create an attributable field-level audit history")
+    student_history_denied = client.get(
+        f"/api/admin/students/{second_student_user['id']}/profile-history", headers=student_headers
+    )
+    check(student_history_denied.status_code == 403, "Learners cannot access administrator profile audit history")
+    with SessionLocal() as db:
+        stored_document = models.FileAsset(uploader_id=admin_id, purpose="student_document",
+            original_name="birth-certificate.pdf", storage_path="student_document/test/birth-certificate.pdf",
+            content_type="application/pdf", size_bytes=1024, is_uploaded=True)
+        db.add(stored_document); db.commit(); db.refresh(stored_document)
+        stored_file_id = stored_document.id
+    document_create = client.post(
+        f"/api/admin/students/{second_student_user['id']}/documents", headers=admin_headers,
+        json={"file_id":stored_file_id,"title":"Birth certificate","document_type":"birth_certificate"}
+    )
+    check(document_create.status_code == 201, "Administrator can register a privately uploaded learner document")
+    document_list = client.get(
+        f"/api/admin/students/{second_student_user['id']}/documents", headers=admin_headers
+    )
+    check(document_list.status_code == 200 and document_list.json()[0]["file_id"] == stored_file_id,
+          "Learner record lists its linked documents")
+    student_documents_denied = client.get(
+        f"/api/admin/students/{second_student_user['id']}/documents", headers=student_headers
+    )
+    check(student_documents_denied.status_code == 403, "Learner document registry is administrator-only")
+
     print("\\nALL MANAGEMENT API TESTS PASSED")
 temp_dir.cleanup()
