@@ -801,23 +801,25 @@ function dashboardWorkspace() {
       dashboardAction("▦","Examinations","Manage papers, marks and results","exams","amber");
     focus = '<section class="dashboard-focus"><div class="dashboard-section-title"><div><span class="eyebrow">TEACHING WORKFLOW</span><h2>Keep your classes moving</h2><p>Open the workspace for the next part of your teaching workflow.</p></div></div><div class="dashboard-tip"><span>✦</span><div><b>Make time for feedback</b><p>Review submissions awaiting grading and give learners clear next steps.</p></div><button class="secondary" data-tab="assignments">Review work</button></div></section>';
   } else if (isSchoolAdmin || isPlatformAdmin) {
-    intro = isSchoolAdmin ? "A clear view of your school's learning and operations." : "Monitor the platform and manage school access from one workspace.";
-    metrics = statCard("User accounts", state.stats.users) +
-      statCard("Courses", state.stats.courses) +
-      statCard("Lessons", state.stats.lessons) +
-      (isSchoolAdmin ? statCard("Assignments", state.stats.assignments) : statCard("Schools available", (state.schools || []).length));
-    actions = isSchoolAdmin
-      ? dashboardAction("▦","School management","Classes, learners and school records","schools","blue") +
-        dashboardAction("◷","Attendance","Monitor class attendance","attendance","teal") +
+    if (isPlatformAdmin) {
+      intro = "A focused view of school registrations and platform access.";
+      metrics = statCard("Registered schools",(state.schools||[]).length) +
+        statCard("Active schools",(state.schools||[]).filter(x=>x.is_active).length) +
+        statCard("Awaiting approval",(state.schools||[]).filter(x=>!x.is_active).length);
+      actions = dashboardAction("⌂","Registered schools","Review applications and school activation status","registered-schools","blue");
+      focus = '<section class="dashboard-focus"><div class="dashboard-section-title"><div><span class="eyebrow">PLATFORM ADMINISTRATION</span><h2>School registration oversight</h2><p>Platform access is limited to school registration and activation. School-level records and private materials remain under each school’s control.</p></div></div></section>';
+    } else {
+      intro = "A clear view of your school's learning and operations.";
+      metrics = statCard("School", (state.schools||[])[0]?.name || "Not linked") +
+        statCard("Status", (state.schools||[])[0]?.is_active ? "Active" : "Pending") +
+        statCard("Classes", (state.schools||[])[0]?.classes ?? "—");
+      actions = dashboardAction("▦","School profile","View your school's details","school-profile","blue") +
         dashboardAction("▤","Fees & finance","Charges, payments and reconciliation","finance","violet") +
         dashboardAction("♙","Staff & HR","Staff records and recruitment","hr","amber") +
-        dashboardAction("▧","Academic reports","Review learner and class performance","reports","blue") +
-        dashboardAction("▣","Timetable","Coordinate the school schedule","timetable","teal")
-      : dashboardAction("⌂","School management","Review schools and their records","schools","blue") +
-        dashboardAction("♙","Platform users","Manage user accounts and access","people","teal") +
-        dashboardAction("▤","School onboarding","Review new school applications","schools","violet") +
-        dashboardAction("▦","Examination analytics","Review platform academic insights","analytics","amber");
-    focus = '<section class="dashboard-focus"><div class="dashboard-section-title"><div><span class="eyebrow">WORKSPACE OVERVIEW</span><h2>' + (isSchoolAdmin ? 'School operations' : 'Platform administration') + '</h2><p>' + (isSchoolAdmin ? 'Choose an operational area to review, update or take action.' : 'Keep school access, users and academic services organised.') + '</p></div></div><div class="dashboard-tip"><span>✦</span><div><b>Start with what needs attention</b><p>Use the shortcuts above to review current records. Figures on this page come from the connected account data.</p></div></div></section>';
+        dashboardAction("▧","Payroll","Manage payroll and payslips","payroll","teal") +
+        dashboardAction("▱","Learning materials","Manage resources for your school","materials","blue");
+      focus = '<section class="dashboard-focus"><div class="dashboard-section-title"><div><span class="eyebrow">SCHOOL OPERATIONS</span><h2>Your school workspace</h2><p>Each area opens its own page. Your account is scoped to your assigned school.</p></div></div></section>';
+    }
   } else {
     intro = "Welcome to your ExamPrep workspace.";
     metrics = statCard("Assignments", state.stats.assignments) + statCard("Submissions", state.stats.submissions);
