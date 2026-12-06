@@ -601,8 +601,8 @@ def assign_school_administrator(school_id: int, data: SchoolAdministratorAssignm
     account = db.scalar(select(models.User).where(models.User.email == email))
     if not account:
         raise HTTPException(404, "No existing account found for this email. Ask the person to register first.")
-    if account.role == "administrator":
-        raise HTTPException(409, "A platform administrator cannot be converted into a school administrator")
+    if account.role not in {"teacher", "school_admin"}:
+        raise HTTPException(409, "Only an existing teacher account can be assigned as a school administrator")
     membership = db.scalar(select(models.SchoolAdminMembership).where(
         models.SchoolAdminMembership.school_id == school_id,
         models.SchoolAdminMembership.user_id == account.id))
