@@ -669,3 +669,38 @@ class StudentDocument(Base):
     document_type: Mapped[str] = mapped_column(String(40), index=True)
     uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, index=True)
+
+
+class LearnerInterventionPlan(Base):
+    __tablename__ = "learner_intervention_plans"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    class_id: Mapped[int] = mapped_column(ForeignKey("school_classes.id"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    subject: Mapped[str] = mapped_column(String(120), default="")
+    focus_area: Mapped[str] = mapped_column(String(180))
+    baseline_average: Mapped[float | None] = mapped_column(nullable=True)
+    target_average: Mapped[float | None] = mapped_column(nullable=True)
+    goal: Mapped[str] = mapped_column(Text)
+    support_strategy: Mapped[str] = mapped_column(Text, default="")
+    review_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
+
+
+class LearnerInterventionActivity(Base):
+    __tablename__ = "learner_intervention_activities"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("learner_intervention_plans.id"), index=True)
+    title: Mapped[str] = mapped_column(String(180))
+    instructions: Mapped[str] = mapped_column(Text, default="")
+    due_date: Mapped[date] = mapped_column(Date, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    assigned_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completion_note: Mapped[str] = mapped_column(String(2000), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
