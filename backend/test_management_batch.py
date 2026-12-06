@@ -1692,8 +1692,9 @@ with TestClient(app) as client:
     payment_config_empty = client.get(
         f"/api/admin/schools/{communication_school_id}/payment-channel", headers=admin_headers
     )
-    check(payment_config_empty.status_code == 200 and payment_config_empty.json()["configured"] is False,
-          "School payment settings start unconfigured")
+    check(payment_config_empty.status_code == 200 and payment_config_empty.json()["configured"] is True
+          and payment_config_empty.json()["channel"]["channel_id"] == 987654,
+          "School payment channel configuration remains available after an STK checkout")
     payment_config_saved = client.put(
         f"/api/admin/schools/{communication_school_id}/payment-channel", headers=admin_headers,
         json={"provider":"payhero","account_type":"paybill","account_number":"123456",
@@ -1719,8 +1720,8 @@ with TestClient(app) as client:
     payment_enable_without_secret = client.put(
         f"/api/admin/schools/{communication_school_id}/payment-channel", headers=admin_headers,
         json={"provider":"payhero","account_type":"paybill","account_number":"123456",
-              "account_reference":"STUDENT-ADM-NO","channel_id":987654,
-              "credential_key":"SCHOOL_TEST_PAYMENT","is_active":True}
+              "account_reference":"STUDENT-ADM-NO","channel_id":987655,
+              "credential_key":"SCHOOL_MISSING_CREDENTIAL","is_active":True}
     )
     check(payment_enable_without_secret.status_code == 409,
           "A school payment channel cannot be enabled until its server-side credential is installed")
