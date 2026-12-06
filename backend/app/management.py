@@ -3990,6 +3990,14 @@ class InterventionActivityUpdate(BaseModel):
     status: str
     completion_note: str = Field(default="", max_length=2000)
 
+class InterventionReviewCreate(BaseModel):
+    meeting_date: date
+    status: str = "scheduled"
+    outcome: str = ""
+    progress_summary: str = Field(default="", max_length=5000)
+    agreed_actions: str = Field(default="", max_length=5000)
+    next_review_date: date | None = None
+
 
 def _intervention_baseline(class_id, student_id, db, approved_after=None):
     query = select(models.TermReportCardRecord).join(
@@ -4034,9 +4042,18 @@ def _intervention_data(plan, db, include_draft=True):
         "goal": plan.goal, "support_strategy": plan.support_strategy,
         "review_date": plan.review_date, "status": plan.status,
         "created_at": plan.created_at, "approved_at": plan.approved_at,
+        "overdue_review": plan.status == "active" and plan.review_date < date.today(),
+        "overdue_activities": sum(1 for a in activities if a.status == "pending" and a.due_date < date.today()),
         "activities": [{"id": a.id, "title": a.title, "instructions": a.instructions,
             "due_date": a.due_date, "status": a.status, "completion_note": a.completion_note,
-            "completed_at": a.completed_at} for a in activities]
+            "completed_at": a.completed_at} for a in activities],
+        "reviews": [{"id": r.id, "meeting_date": r.meeting_date, "status": r.status,
+            "outcome": r.outcome, "progress_summary": r.progress_summary,
+            "agreed_actions": r.agreed_actions, "next_review_date": r.next_review_date}
+            for r in db.scalars(select(models.LearnerInterventionReview).where(
+                models.LearnerInterventionReview.plan_id == plan.id
+            ).order_by(models.LearnerInterventionReview.meeting_date.desc(),
+                models.LearnerInterventionReview.id.desc())).all()]
     }
 
 
@@ -4077,6 +4094,123 @@ def create_intervention_plan(data: InterventionPlanCreate, db: Session = Depends
     )
     db.add(plan); db.commit(); db.refresh(plan)
     return _intervention_data(plan, db)
+
+
+
+@router.get("/api/teacher/intervention-options")
+def teacher_intervention_options(db: Session = Depends(get_db),
+    teacher: models.User = Depends(require_roles("teacher", "administrator"))):
+    query = select(models.SchoolClass)
+    if teacher.role == "teacher":
+        assigned = select(models.TeacherClassAssignment.class_id).where(
+            models.TeacherClassAssignment.teacher_id == teacher.id)
+        query = query.where(models.SchoolClass.id.in_(assigned))
+    classes = db.scalars(query.order_by(models.SchoolClass.name)).all()
+    return [{"id": cls.id, "name": cls.name, "school_id": cls.school_id,
+        "learners": [{"id": enrollment.student_id,
+            "name": (db.get(models.User, enrollment.student_id).full_name if db.get(models.User, enrollment.student_id) else "Learner")}
+            for enrollment in db.scalars(select(models.SchoolEnrollment).where(
+                models.SchoolEnrollment.class_id == cls.id)).all()]}
+        for cls in classes]
+
+
+@router.get("/api/admin/schools/{school_id}/intervention-options")
+def admin_intervention_options(school_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))):
+    if not db.get(models.School, school_id):
+        raise HTTPException(404, "School not found")
+    classes = db.scalars(select(models.SchoolClass).where(
+        models.SchoolClass.school_id == school_id).order_by(models.SchoolClass.name)).all()
+    return [{"id": cls.id, "name": cls.name, "school_id": cls.school_id,
+        "learners": [{"id": enrollment.student_id,
+            "name": (db.get(models.User, enrollment.student_id).full_name if db.get(models.User, enrollment.student_id) else "Learner")}
+            for enrollment in db.scalars(select(models.SchoolEnrollment).where(
+                models.SchoolEnrollment.class_id == cls.id)).all()]}
+        for cls in classes]
+
+
+@router.post("/api/teacher/intervention-plans/{plan_id}/reviews", status_code=201)
+def create_intervention_review(plan_id: int, data: InterventionReviewCreate,
+    db: Session = Depends(get_db), teacher: models.User = Depends(require_roles("teacher", "administrator"))):
+    plan = db.get(models.LearnerInterventionPlan, plan_id)
+    if not plan:
+        raise HTTPException(404, "Intervention plan not found")
+    if not _teacher_can_access_intervention_class(plan.class_id, teacher, db):
+        raise HTTPException(403, "You are not assigned to this class")
+    if plan.status != "active":
+        raise HTTPException(409, "Reviews can only be recorded for approved active plans")
+    if data.status not in {"scheduled", "completed", "cancelled"}:
+        raise HTTPException(422, "Review status must be scheduled, completed or cancelled")
+    allowed_outcomes = {"improving", "no_change", "declining", "achieved", "continue_support"}
+    if data.outcome and data.outcome not in allowed_outcomes:
+        raise HTTPException(422, "Invalid review outcome")
+    if data.status == "completed" and (not data.outcome or not data.progress_summary.strip()):
+        raise HTTPException(422, "Completed reviews require an outcome and progress summary")
+    if data.next_review_date and data.next_review_date < data.meeting_date:
+        raise HTTPException(422, "Next review date cannot be before this meeting")
+    review = models.LearnerInterventionReview(plan_id=plan.id, meeting_date=data.meeting_date,
+        status=data.status, outcome=data.outcome, progress_summary=data.progress_summary.strip(),
+        agreed_actions=data.agreed_actions.strip(), next_review_date=data.next_review_date,
+        reviewed_by=teacher.id)
+    db.add(review)
+    if data.next_review_date:
+        plan.review_date = data.next_review_date
+    if data.status == "completed" and data.outcome == "achieved":
+        plan.status = "completed"
+    db.commit(); db.refresh(review)
+    return {"id": review.id, "plan_id": plan.id, "meeting_date": review.meeting_date,
+        "status": review.status, "outcome": review.outcome,
+        "progress_summary": review.progress_summary, "agreed_actions": review.agreed_actions,
+        "next_review_date": review.next_review_date}
+
+
+@router.get("/api/teacher/intervention-dashboard")
+def teacher_intervention_dashboard(class_id: int | None = None, student_id: int | None = None,
+    db: Session = Depends(get_db), teacher: models.User = Depends(require_roles("teacher", "administrator"))):
+    query = select(models.LearnerInterventionPlan)
+    if teacher.role == "teacher":
+        assigned = select(models.TeacherClassAssignment.class_id).where(
+            models.TeacherClassAssignment.teacher_id == teacher.id)
+        query = query.where(models.LearnerInterventionPlan.class_id.in_(assigned))
+    if class_id is not None:
+        query = query.where(models.LearnerInterventionPlan.class_id == class_id)
+    if student_id is not None:
+        query = query.where(models.LearnerInterventionPlan.student_id == student_id)
+    plans = [_intervention_data(x, db) for x in db.scalars(
+        query.order_by(models.LearnerInterventionPlan.review_date, models.LearnerInterventionPlan.created_at.desc())).all()]
+    today = date.today()
+    return {"summary": {"total_plans": len(plans),
+        "active_plans": sum(1 for p in plans if p["status"] == "active"),
+        "overdue_reviews": sum(1 for p in plans if p["overdue_review"]),
+        "overdue_activities": sum(p["overdue_activities"] for p in plans),
+        "completed_plans": sum(1 for p in plans if p["status"] == "completed"),
+        "improving": sum(1 for p in plans for r in p["reviews"] if r["status"] == "completed" and r["outcome"] == "improving"),
+        "declining": sum(1 for p in plans for r in p["reviews"] if r["status"] == "completed" and r["outcome"] == "declining")},
+        "plans": plans}
+
+
+@router.get("/api/admin/schools/{school_id}/intervention-dashboard")
+def admin_school_intervention_dashboard(school_id: int, class_id: int | None = None,
+    student_id: int | None = None, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))):
+    if not db.get(models.School, school_id):
+        raise HTTPException(404, "School not found")
+    query = select(models.LearnerInterventionPlan).where(
+        models.LearnerInterventionPlan.school_id == school_id)
+    if class_id is not None:
+        query = query.where(models.LearnerInterventionPlan.class_id == class_id)
+    if student_id is not None:
+        query = query.where(models.LearnerInterventionPlan.student_id == student_id)
+    plans = [_intervention_data(x, db) for x in db.scalars(
+        query.order_by(models.LearnerInterventionPlan.review_date, models.LearnerInterventionPlan.created_at.desc())).all()]
+    return {"summary": {"total_plans": len(plans),
+        "active_plans": sum(1 for p in plans if p["status"] == "active"),
+        "overdue_reviews": sum(1 for p in plans if p["overdue_review"]),
+        "overdue_activities": sum(p["overdue_activities"] for p in plans),
+        "completed_plans": sum(1 for p in plans if p["status"] == "completed"),
+        "improving": sum(1 for p in plans for r in p["reviews"] if r["status"] == "completed" and r["outcome"] == "improving"),
+        "declining": sum(1 for p in plans for r in p["reviews"] if r["status"] == "completed" and r["outcome"] == "declining")},
+        "plans": plans}
 
 
 @router.get("/api/teacher/intervention-plans")
