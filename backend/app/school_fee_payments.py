@@ -192,7 +192,7 @@ async def payhero_school_fee_callback(callback_token: str, request: Request,
     if not external_reference or not checkout_id:
         raise HTTPException(400, "Missing payment reference")
     attempt = db.scalar(select(models.SchoolFeePaymentAttempt).where(
-        models.SchoolFeePaymentAttempt.external_reference == external_reference))
+        models.SchoolFeePaymentAttempt.external_reference == external_reference).with_for_update())
     if not attempt:
         raise HTTPException(404, "Payment attempt not found")
     if attempt.checkout_request_id and not secrets.compare_digest(
@@ -204,8 +204,11 @@ async def payhero_school_fee_callback(callback_token: str, request: Request,
         return {"received": True, "duplicate": True}
     amount = result.get("Amount")
     try:
-        amount = int(float(amount))
+        amount_text = str(amount).strip()
+        amount = int(amount_text)
         result_code = int(result.get("ResultCode"))
+        if str(amount) != amount_text:
+            raise ValueError("M-Pesa amount must be a whole number")
     except (TypeError, ValueError):
         raise HTTPException(422, "Invalid payment result")
     if result_code != 0 or str(result.get("Status") or "").lower() != "success":
@@ -233,7 +236,8 @@ async def payhero_school_fee_callback(callback_token: str, request: Request,
         models.StudentFeePayment.school_id == attempt.school_id,
         models.StudentFeePayment.transaction_reference == receipt)):
         raise HTTPException(409, "M-Pesa receipt already recorded")
-    invoice = db.get(models.StudentFeeInvoice, attempt.invoice_id)
+    invoice = db.scalar(select(models.StudentFeeInvoice).where(
+        models.StudentFeeInvoice.id == attempt.invoice_id).with_for_update())
     if not invoice or invoice.school_id != attempt.school_id:
         raise HTTPException(409, "Invoice and school do not match")
     remaining = _invoice_balance(invoice, db)
@@ -273,7 +277,7 @@ def list_school_fee_payment_attempts(invoice_id: int, db: Session = Depends(get_
     except Exception:
         raise HTTPException(401, "Invalid or expired access token")
     user = db.get(models.User, uid)
-    if not user or user.role not in {"administrator", "school_admin"}:
+    if not user or not user.is_active or user.role not in {"administrator", "school_admin"}:
         raise HTTPException(403, "Insufficient permissions")
     invoice = db.get(models.StudentFeeInvoice, invoice_id)
     if not invoice:
