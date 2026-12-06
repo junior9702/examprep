@@ -1680,5 +1680,48 @@ with TestClient(app) as client:
     check(payment_enable_without_secret.status_code == 409,
           "A school payment channel cannot be enabled until its server-side credential is installed")
 
+    # School administrator accounts are restricted to their own school tenant.
+    second_school = client.post("/api/admin/schools", headers=admin_headers,
+        json={"name":"Second Test School","code":"SECOND-TEST","county":"Migori"})
+    check(second_school.status_code == 201, "Platform administrator can create a second school")
+    second_school_id = second_school.json()["id"]
+    assigned_school_admin = client.post(
+        f"/api/admin/schools/{communication_school_id}/administrators",
+        headers=admin_headers, json={"email":"student@example.com"})
+    check(assigned_school_admin.status_code == 201
+          and assigned_school_admin.json()["role"] == "school_admin",
+          "Platform administrator can assign an existing account to one school")
+    school_admin_headers = headers(student_token)
+    own_school_list = client.get("/api/admin/schools", headers=school_admin_headers)
+    check(own_school_list.status_code == 200
+          and [row["id"] for row in own_school_list.json()] == [communication_school_id],
+          "School administrator sees only their assigned school")
+    own_school_finance = client.get(
+        f"/api/admin/schools/{communication_school_id}/finance-options", headers=school_admin_headers)
+    check(own_school_finance.status_code == 200,
+          "School administrator can access their own school finance workspace")
+    foreign_school_finance = client.get(
+        f"/api/admin/schools/{second_school_id}/finance-options", headers=school_admin_headers)
+    check(foreign_school_finance.status_code == 403,
+          "School administrator cannot access another school's finance data")
+    own_payment_settings = client.get(
+        f"/api/admin/schools/{communication_school_id}/payment-channel", headers=school_admin_headers)
+    check(own_payment_settings.status_code == 200,
+          "School administrator can view their own school's M-Pesa settings")
+    foreign_payment_settings = client.get(
+        f"/api/admin/schools/{second_school_id}/payment-channel", headers=school_admin_headers)
+    check(foreign_payment_settings.status_code == 403,
+          "School administrator cannot view another school's payment settings")
+    platform_user_list_denied = client.get("/api/admin/users", headers=school_admin_headers)
+    check(platform_user_list_denied.status_code == 403,
+          "School administrator cannot access platform-wide user administration")
+    school_admin_removed = client.delete(
+        f"/api/admin/schools/{communication_school_id}/administrators/{assigned_school_admin.json()['user_id']}",
+        headers=admin_headers)
+    check(school_admin_removed.status_code == 200
+          and client.get(f"/api/admin/schools/{communication_school_id}/finance-options",
+                         headers=school_admin_headers).status_code == 403,
+          "Removing a school administrator immediately revokes school access")
+
     print("\\nALL MANAGEMENT API TESTS PASSED")
 temp_dir.cleanup()
