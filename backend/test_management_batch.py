@@ -1539,5 +1539,44 @@ with TestClient(app) as client:
     check(student_insights_denied.status_code == 403,
           "Students cannot access school-wide academic analytics")
 
+
+    # Intervention plans are teacher-scoped, approved before family visibility, and track follow-up.
+    intervention_create = client.post("/api/teacher/intervention-plans", headers=teacher_headers, json={
+        "class_id": communication_class_id, "student_id": communication_student_id,
+        "subject":"Mathematics", "focus_area":"Fractions",
+        "target_average":70, "goal":"Improve fraction operations and problem solving.",
+        "support_strategy":"Small-group practice twice weekly.", "review_date":(date.today()+timedelta(days=21)).isoformat()
+    })
+    check(intervention_create.status_code == 201 and intervention_create.json()["baseline_average"] == 44,
+          "Assigned teacher can create a draft intervention plan with approved-report baseline")
+    intervention_id = intervention_create.json()["id"]
+    parent_draft_hidden = client.get(f"/api/parent/students/{communication_student_id}/intervention-plans", headers=parent_headers)
+    check(parent_draft_hidden.status_code == 200 and all(x["id"] != intervention_id for x in parent_draft_hidden.json()),
+          "Parents cannot see unapproved intervention plans")
+    activity_create = client.post(f"/api/teacher/intervention-plans/{intervention_id}/activities",
+        headers=teacher_headers, json={"title":"Fractions practice set","instructions":"Complete questions 1–10.",
+        "due_date":(date.today()+timedelta(days=7)).isoformat()})
+    check(activity_create.status_code == 201, "Teacher can assign a dated improvement activity")
+    approved_intervention = client.patch(f"/api/admin/intervention-plans/{intervention_id}/approve", headers=admin_headers)
+    check(approved_intervention.status_code == 200 and approved_intervention.json()["status"] == "active",
+          "Administrator approval activates the learner support plan")
+    parent_active_plan = client.get(f"/api/parent/students/{communication_student_id}/intervention-plans", headers=parent_headers)
+    check(parent_active_plan.status_code == 200 and any(x["id"] == intervention_id for x in parent_active_plan.json()),
+          "Linked parent can view approved intervention goals and activities")
+    activity_id = activity_create.json()["id"]
+    activity_done = client.patch(f"/api/intervention-activities/{activity_id}", headers=student_headers,
+        json={"status":"completed","completion_note":"Completed all ten questions."})
+    check(activity_done.status_code == 200 and activity_done.json()["status"] == "completed",
+          "Learner can record completion of an assigned improvement activity")
+    student_interventions = client.get("/api/student/intervention-plans", headers=student_headers)
+    check(student_interventions.status_code == 200 and student_interventions.json()[0]["activities"][0]["status"] == "completed",
+          "Learner can track approved intervention activities")
+    unrelated_parent_intervention = client.get(f"/api/parent/students/{communication_student_id}/intervention-plans",
+        headers=headers(other_student_token))
+    check(unrelated_parent_intervention.status_code in (403,404),
+          "Unlinked parent cannot view another learner's intervention plans")
+    student_cannot_approve = client.patch(f"/api/admin/intervention-plans/{intervention_id}/approve", headers=student_headers)
+    check(student_cannot_approve.status_code == 403, "Learners cannot approve intervention plans")
+
     print("\\nALL MANAGEMENT API TESTS PASSED")
 temp_dir.cleanup()
