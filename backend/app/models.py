@@ -950,3 +950,53 @@ class StaffHRAuditEvent(Base):
     action: Mapped[str] = mapped_column(String(40))
     details: Mapped[str] = mapped_column(String(1500), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+class StaffSalaryProfile(Base):
+    __tablename__ = "staff_salary_profiles"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    staff_profile_id: Mapped[int] = mapped_column(ForeignKey("school_staff_profiles.id"), unique=True, index=True)
+    basic_salary_kes: Mapped[int] = mapped_column(Integer)
+    recurring_allowances_kes: Mapped[int] = mapped_column(Integer, default=0)
+    recurring_deductions_kes: Mapped[int] = mapped_column(Integer, default=0)
+    effective_from: Mapped[date] = mapped_column(Date)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    notes: Mapped[str] = mapped_column(String(1000), default="")
+    configured_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
+
+
+class SchoolPayrollRun(Base):
+    __tablename__ = "school_payroll_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    period_year: Mapped[int] = mapped_column(Integer)
+    period_month: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), default="draft", index=True)
+    staff_count: Mapped[int] = mapped_column(Integer, default=0)
+    gross_total_kes: Mapped[int] = mapped_column(Integer, default=0)
+    deductions_total_kes: Mapped[int] = mapped_column(Integer, default=0)
+    net_total_kes: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("school_id", "period_year", "period_month"),)
+
+
+class SchoolPayrollItem(Base):
+    __tablename__ = "school_payroll_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    payroll_run_id: Mapped[int] = mapped_column(ForeignKey("school_payroll_runs.id"), index=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    staff_profile_id: Mapped[int] = mapped_column(ForeignKey("school_staff_profiles.id"), index=True)
+    basic_salary_kes: Mapped[int] = mapped_column(Integer)
+    allowances_kes: Mapped[int] = mapped_column(Integer, default=0)
+    deductions_kes: Mapped[int] = mapped_column(Integer, default=0)
+    gross_pay_kes: Mapped[int] = mapped_column(Integer)
+    net_pay_kes: Mapped[int] = mapped_column(Integer)
+    adjustment_note: Mapped[str] = mapped_column(String(1000), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("payroll_run_id", "staff_profile_id"),)
