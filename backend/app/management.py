@@ -868,6 +868,11 @@ def create_student_admission(
         created_by=admin.id
     )
     db.add(record)
+    db.flush()
+    db.add(models.StudentAdmissionEvent(
+        admission_record_id=record.id, event_type="admitted", new_status="active",
+        reason="Initial admission record created", changed_by=admin.id
+    ))
     db.commit()
     db.refresh(record)
     return admission_record_data(record, student, class_id)
@@ -883,7 +888,15 @@ def update_admission_status(
     record = db.get(models.StudentAdmissionRecord, record_id)
     if not record:
         raise HTTPException(404, "Admission record not found")
+    previous_status = record.status
+    if previous_status == data.status:
+        raise HTTPException(409, "Admission status is already set to this value")
     record.status = data.status
+    db.add(models.StudentAdmissionEvent(
+        admission_record_id=record.id, event_type="status_changed",
+        previous_status=previous_status, new_status=data.status,
+        reason="Admission status updated", changed_by=admin.id
+    ))
     db.commit()
     return {"id": record.id, "status": record.status}
 
@@ -920,11 +933,132 @@ def transfer_admitted_student(
         reason=data.reason.strip(),
         changed_by=admin.id
     ))
+    db.add(models.StudentAdmissionEvent(
+        admission_record_id=record.id, event_type="class_transfer",
+        from_class_id=previous_class_id, to_class_id=target.id,
+        reason=data.reason.strip(), changed_by=admin.id
+    ))
     db.commit()
     return {"admission_record_id": record.id, "from_class_id": previous_class_id,
             "to_class_id": target.id, "status": "transferred"}
 
 
+
+
+@router.get("/api/admin/schools/{school_id}/students")
+def school_student_register(
+    school_id: int,
+    search: str | None = None,
+    status: str | None = None,
+    class_id: int | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    school = db.get(models.School, school_id)
+    if not school:
+        raise HTTPException(404, "School not found")
+    query = select(models.StudentAdmissionRecord, models.User).join(
+        models.User, models.User.id == models.StudentAdmissionRecord.student_id
+    ).where(models.StudentAdmissionRecord.school_id == school_id)
+    if status:
+        if status not in {"active", "withdrawn", "graduated", "transferred"}:
+            raise HTTPException(400, "Invalid admission status filter")
+        query = query.where(models.StudentAdmissionRecord.status == status)
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        query = query.where(
+            models.User.full_name.ilike(term) |
+            models.User.email.ilike(term) |
+            models.StudentAdmissionRecord.admission_number.ilike(term)
+        )
+    if class_id is not None:
+        school_class = db.get(models.SchoolClass, class_id)
+        if not school_class or school_class.school_id != school_id:
+            raise HTTPException(404, "Class not found in this school")
+        query = query.where(models.StudentAdmissionRecord.student_id.in_(
+            select(models.SchoolEnrollment.student_id).where(models.SchoolEnrollment.class_id == class_id)
+        ))
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = db.execute(query.order_by(
+        models.StudentAdmissionRecord.admission_date.desc(),
+        models.User.full_name
+    ).offset(offset).limit(limit)).all()
+    result = []
+    for record, student in rows:
+        enrollment = db.scalar(select(models.SchoolEnrollment).join(
+            models.SchoolClass, models.SchoolClass.id == models.SchoolEnrollment.class_id
+        ).where(
+            models.SchoolEnrollment.student_id == student.id,
+            models.SchoolClass.school_id == school_id
+        ).order_by(models.SchoolClass.academic_year.desc()))
+        current_class = db.get(models.SchoolClass, enrollment.class_id) if enrollment else None
+        item = admission_record_data(record, student, enrollment.class_id if enrollment else None)
+        item["class_name"] = current_class.name if current_class else ""
+        item["stream"] = current_class.stream if current_class else ""
+        result.append(item)
+    return {"total": total, "students": result, "limit": limit, "offset": offset}
+
+
+@router.get("/api/admin/schools/{school_id}/students/duplicates")
+def school_student_duplicates(
+    school_id: int,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    school = db.get(models.School, school_id)
+    if not school:
+        raise HTTPException(404, "School not found")
+    student_ids = db.scalars(select(models.SchoolEnrollment.student_id).join(
+        models.SchoolClass, models.SchoolClass.id == models.SchoolEnrollment.class_id
+    ).where(models.SchoolClass.school_id == school_id).distinct()).all()
+    profiles = db.scalars(select(models.StudentProfile).where(
+        models.StudentProfile.student_id.in_(student_ids)
+    )).all() if student_ids else []
+    groups = {}
+    for profile in profiles:
+        for field in ("national_student_number", "birth_certificate_number"):
+            value = (getattr(profile, field) or "").strip().lower()
+            if value:
+                groups.setdefault((field, value), set()).add(profile.student_id)
+    duplicates = []
+    for (field, value), ids in groups.items():
+        if len(ids) > 1:
+            learners = db.scalars(select(models.User).where(models.User.id.in_(ids))).all()
+            duplicates.append({
+                "match_field": field, "match_value": value,
+                "learners": [{"id": item.id, "full_name": item.full_name, "email": item.email} for item in learners]
+            })
+    return {"groups": duplicates, "total_groups": len(duplicates)}
+
+
+@router.get("/api/admin/schools/{school_id}/student-movements")
+def school_student_movements(
+    school_id: int,
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    school = db.get(models.School, school_id)
+    if not school:
+        raise HTTPException(404, "School not found")
+    rows = db.execute(
+        select(models.StudentAdmissionEvent, models.StudentAdmissionRecord, models.User)
+        .join(models.StudentAdmissionRecord, models.StudentAdmissionRecord.id == models.StudentAdmissionEvent.admission_record_id)
+        .join(models.User, models.User.id == models.StudentAdmissionRecord.student_id)
+        .where(models.StudentAdmissionRecord.school_id == school_id)
+        .order_by(models.StudentAdmissionEvent.created_at.desc())
+        .limit(limit)
+    ).all()
+    return [{
+        "id": event.id, "student_id": student.id, "student_name": student.full_name,
+        "admission_number": record.admission_number, "event_type": event.event_type,
+        "previous_status": event.previous_status, "new_status": event.new_status,
+        "from_class": (db.get(models.SchoolClass, event.from_class_id).name if event.from_class_id and db.get(models.SchoolClass, event.from_class_id) else ""),
+        "to_class": (db.get(models.SchoolClass, event.to_class_id).name if event.to_class_id and db.get(models.SchoolClass, event.to_class_id) else ""),
+        "reason": event.reason, "created_at": event.created_at
+    } for event, record, student in rows]
 
 
 class StudentProfileUpdate(BaseModel):
