@@ -33,6 +33,9 @@ jobs:
       - name: Run School Payroll tests
         working-directory: backend
         run: python test_school_payroll.py
+      - name: Run School Employment Lifecycle tests
+        working-directory: backend
+        run: python test_school_employment.py
       - name: Run Storage authorization tests
         working-directory: backend
         run: python test_storage_auth.py
