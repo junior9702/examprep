@@ -21,8 +21,7 @@ function parseCsvRows(text) {
       else cell += char;
     } else if (char === '"') quoted = true;
     else if (char === ",") { row.push(cell.trim()); cell = ""; }
-    else if (char === "
-" || char === "\r") {
+    else if (char === "\n" || char === "\r") {
       if (char === "\r" && text[i + 1] === "\n") i++;
       row.push(cell.trim()); cell = "";
       if (row.some(value => value !== "")) rows.push(row);
