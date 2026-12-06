@@ -736,7 +736,7 @@ function dashboardAction(icon, title, description, target, tone = "blue") {
 }
 
 function dashboardWorkspace() {
-  const firstName = esc((user.full_name || "there").trim().split(/\\s+/)[0]);
+  const firstName = esc((user.full_name || "there").trim().split(/\s+/)[0]);
   const role = user.role;
   const isStudent = role === "student";
   const isTeacher = role === "teacher";
