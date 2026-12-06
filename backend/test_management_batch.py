@@ -1847,6 +1847,23 @@ with TestClient(app) as client:
     check(foreign_reconciliation.status_code == 403,
           "School administrator cannot view another school's bank reconciliation")
 
+    unmatched_csv = ("Transaction ID,Date,Description,Reference,Credit\\n"
+                     f"BANKTXN-TEST-002,{date.today().isoformat()},Unlabelled deposit,UNKNOWN-REFERENCE,500\\n")
+    unmatched_import = client.post(
+        f"/api/admin/schools/{communication_school_id}/bank-accounts/{bank_account_id}/statement-imports",
+        headers=school_admin_headers,
+        files={"file":("equity-unmatched.csv",unmatched_csv,"text/csv")})
+    check(unmatched_import.status_code == 201 and unmatched_import.json()["needs_review"] == 1,
+          "Deposits without an exact invoice reference are held for manual review")
+    review_rows = client.get(
+        f"/api/admin/schools/{communication_school_id}/bank-reconciliation?status=unmatched",
+        headers=school_admin_headers).json()["transactions"]
+    unmatched_row = next(x for x in review_rows if x["transaction_reference"] == "BANKTXN-TEST-002")
+    manual_match = client.post(
+        f"/api/admin/schools/{communication_school_id}/bank-reconciliation/{unmatched_row['id']}/match",
+        headers=school_admin_headers, json={"invoice_id":bank_invoice["id"]})
+    check(manual_match.status_code == 200 and manual_match.json()["transaction"]["status"] == "matched",
+          "School administrator can manually match an unmatched deposit to an invoice")
     school_admin_removed = client.delete(
         f"/api/admin/schools/{communication_school_id}/administrators/{assigned_school_admin.json()['user_id']}",
         headers=admin_headers)
