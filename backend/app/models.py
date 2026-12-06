@@ -234,6 +234,37 @@ class StudentClassTransfer(Base):
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
 
+
+class StudentProfile(Base):
+    __tablename__ = "student_profiles"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True, index=True)
+    date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
+    gender: Mapped[str] = mapped_column(String(24), default="")
+    national_student_number: Mapped[str] = mapped_column(String(60), default="")
+    birth_certificate_number: Mapped[str] = mapped_column(String(60), default="")
+    county_of_origin: Mapped[str] = mapped_column(String(100), default="")
+    home_address: Mapped[str] = mapped_column(String(300), default="")
+    medical_or_access_notes: Mapped[str] = mapped_column(Text, default="")
+    emergency_contact_name: Mapped[str] = mapped_column(String(160), default="")
+    emergency_contact_phone: Mapped[str] = mapped_column(String(32), default="")
+    updated_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
+
+
+class StudentPreviousSchool(Base):
+    __tablename__ = "student_previous_schools"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    school_name: Mapped[str] = mapped_column(String(200))
+    county: Mapped[str] = mapped_column(String(100), default="")
+    last_class: Mapped[str] = mapped_column(String(80), default="")
+    start_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    end_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    leaving_reason: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
 class TeacherClassAssignment(Base):
     __tablename__ = "teacher_class_assignments"
     id: Mapped[int] = mapped_column(primary_key=True)
