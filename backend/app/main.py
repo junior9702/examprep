@@ -344,3 +344,7 @@ app.include_router(bank_reconciliation_router)
 
 from .bank_webhooks import router as bank_webhooks_router
 app.include_router(bank_webhooks_router)
+
+
+from .school_hr import router as school_hr_router
+app.include_router(school_hr_router)
