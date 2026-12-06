@@ -147,6 +147,23 @@ def list_staff(school_id: int, search: str | None = None, db: Session = Depends(
         "active": sum(1 for row in rows if row.is_active)}
 
 
+@router.get("/api/admin/schools/{school_id}/staff-candidates")
+def staff_candidates(school_id: int, db: Session = Depends(get_db),
+                     user: models.User = Depends(current_user)):
+    school_access(school_id, user, db)
+    assigned_ids = select(models.TeacherClassAssignment.teacher_id).join(
+        models.SchoolClass, models.SchoolClass.id == models.TeacherClassAssignment.class_id
+    ).where(models.SchoolClass.school_id == school_id)
+    rows = db.scalars(select(models.User).where(
+        models.User.role == "teacher", models.User.is_active.is_(True),
+        models.User.id.in_(assigned_ids)
+    ).order_by(models.User.full_name)).all()
+    linked = set(db.scalars(select(models.SchoolStaffProfile.user_id).where(
+        models.SchoolStaffProfile.school_id == school_id)).all())
+    return [{"id": row.id, "full_name": row.full_name, "email": row.email,
+             "already_linked": row.id in linked} for row in rows]
+
+
 @router.post("/api/admin/schools/{school_id}/staff", status_code=201)
 def create_staff(school_id: int, data: StaffCreate, db: Session = Depends(get_db),
                  user: models.User = Depends(current_user)):
