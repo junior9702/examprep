@@ -331,3 +331,6 @@ app.include_router(study_planner_router)
 
 from .school_payments import router as school_payments_router
 app.include_router(school_payments_router)
+
+from .school_fee_payments import router as school_fee_payments_router
+app.include_router(school_fee_payments_router)
