@@ -1343,5 +1343,50 @@ with TestClient(app) as client:
     check(empty_bulk.status_code == 422,
           "Bulk roster import rejects an empty file")
 
+
+    # Admission register, class transfers and student status management.
+    second_student_user = next(item for item in client.get("/api/admin/users", headers=admin_headers).json()["users"]
+                               if item["email"] == "second-student@example.com")
+    admission = client.post(
+        f"/api/admin/classes/{class_id}/admissions",
+        headers=admin_headers,
+        json={"student_id":second_student_user["id"], "admission_number":"SCHOOL/2026/TEST-02",
+              "guardian_name":"Guardian Name", "guardian_phone":"+254700000002",
+              "admission_date":"2026-01-10"}
+    )
+    check(admission.status_code == 201 and admission.json()["status"] == "active",
+          "Administrator creates an admission record for an enrolled learner")
+    admission_id = admission.json()["id"]
+    register_rows = client.get(f"/api/admin/classes/{class_id}/admissions", headers=admin_headers)
+    check(register_rows.status_code == 200 and any(row["id"] == admission_id for row in register_rows.json()),
+          "Class admission register lists enrolled learners and admission details")
+    duplicate_admission = client.post(
+        f"/api/admin/classes/{class_id}/admissions", headers=admin_headers,
+        json={"student_id":second_student_user["id"], "admission_number":"SCHOOL/2026/DUPLICATE"}
+    )
+    check(duplicate_admission.status_code == 409,
+          "Admission records reject a second record for the same learner in one school")
+    transfer = client.post(
+        f"/api/admin/admissions/{admission_id}/transfers", headers=admin_headers,
+        json={"target_class_id":second_class_id, "reason":"School-approved stream placement change"}
+    )
+    check(transfer.status_code == 201 and transfer.json()["from_class_id"] == class_id
+          and transfer.json()["to_class_id"] == second_class_id,
+          "Administrator transfers an admitted learner between classes in the same school")
+    transfer_history = client.get(f"/api/admin/admissions/{admission_id}/transfers", headers=admin_headers)
+    check(transfer_history.status_code == 200 and len(transfer_history.json()) == 1,
+          "Student class transfer history preserves the previous and new class")
+    updated_status = client.patch(
+        f"/api/admin/admissions/{admission_id}/status", headers=admin_headers,
+        json={"status":"withdrawn"}
+    )
+    check(updated_status.status_code == 200 and updated_status.json()["status"] == "withdrawn",
+          "Administrator can update a student's admission status")
+    student_admission_denied = client.get(
+        f"/api/admin/classes/{second_class_id}/admissions", headers=student_headers
+    )
+    check(student_admission_denied.status_code == 403,
+          "Students cannot access administrative admission registers")
+
     print("\\nALL MANAGEMENT API TESTS PASSED")
 temp_dir.cleanup()
