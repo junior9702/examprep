@@ -47,9 +47,6 @@ def school_admin(request_school_id: int, db: Session, user: models.User):
 
 
 def balance(invoice, db):
-    paid = db.scalar(select(models.StudentFeePayment.amount_kes).where(
-        models.StudentFeePayment.invoice_id == invoice.id
-    ))
     # Sum in SQL so partial payments are included.
     from sqlalchemy import func
     paid = db.scalar(select(func.coalesce(func.sum(models.StudentFeePayment.amount_kes), 0)).where(
