@@ -184,7 +184,9 @@ async def payhero_school_fee_callback(callback_token: str, request: Request,
         payload = await request.json()
     except Exception:
         raise HTTPException(400, "Invalid callback JSON")
-    result = payload.get("response") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict) or payload.get("status") is not True:
+        raise HTTPException(422, "PayHero callback was not marked successful")
+    result = payload.get("response")
     if not isinstance(result, dict):
         raise HTTPException(400, "Invalid PayHero callback payload")
     external_reference = str(result.get("ExternalReference") or "").strip()
