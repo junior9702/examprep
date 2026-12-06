@@ -160,8 +160,12 @@ def _can_access(item: models.FileAsset, user: models.User, db: Session) -> bool:
             return item.school_id in _user_school_ids(user, db) and user.role != "administrator"
         if item.course_id is None:
             return False
+        # Only platform-authored published resources are global. Legacy teacher/school
+        # uploads without a school_id remain private to their uploader.
+        if not uploader or uploader.role != "administrator":
+            return False
         course = db.get(models.Course, item.course_id)
-        return bool(course and course.is_published and user.role != "guest")
+        return bool(course and course.is_published and user.role not in {"guest", "administrator"})
     if item.assignment_id is not None:
         assignment = db.get(models.Assignment, item.assignment_id)
         if not assignment:
