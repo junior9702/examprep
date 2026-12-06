@@ -191,6 +191,13 @@ async def create_upload(
     user: models.User = Depends(current_user),
 ):
     _validate_context(user, data.purpose, data.course_id, data.assignment_id, data.school_id, db)
+    resolved_school_id = data.school_id
+    if data.purpose == "study_material" and user.role == "teacher" and resolved_school_id is None:
+        memberships = _user_school_ids(user, db)
+        if len(memberships) == 1:
+            resolved_school_id = next(iter(memberships))
+        elif len(memberships) > 1:
+            raise HTTPException(400, "Select the school workspace for this upload")
     original_name = Path(data.filename).name[:255]
     extension = Path(original_name).suffix.lower()
     expected_type = ALLOWED_TYPES.get(extension)
@@ -232,7 +239,7 @@ async def create_upload(
         size_bytes=data.size_bytes,
         course_id=data.course_id,
         assignment_id=data.assignment_id,
-        school_id=data.school_id,
+        school_id=resolved_school_id,
         is_uploaded=False,
     )
     db.add(item)
