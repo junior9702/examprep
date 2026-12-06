@@ -1324,7 +1324,7 @@ with TestClient(app) as client:
     bulk_teachers = client.post(
         f"/api/admin/classes/{class_id}/bulk-teachers",
         headers=admin_headers,
-        json={"rows":[{"email":"teacher@example.com","subject":"Mathematics"}]}
+        json={"rows":[{"email":"teacher@example.com","subject":"English"}]}
     )
     check(bulk_teachers.status_code == 200 and bulk_teachers.json()["imported"] == 1,
           "Administrator can bulk-assign existing teachers by CSV email and subject")
