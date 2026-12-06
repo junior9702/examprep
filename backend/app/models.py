@@ -647,3 +647,25 @@ class StudentStudyGoal(Base):
     student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True, index=True)
     weekly_target_minutes: Mapped[int] = mapped_column(Integer, default=300)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
+
+
+class StudentProfileChange(Base):
+    __tablename__ = "student_profile_changes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    field_name: Mapped[str] = mapped_column(String(80), index=True)
+    old_value: Mapped[str] = mapped_column(Text, default="")
+    new_value: Mapped[str] = mapped_column(Text, default="")
+    changed_by: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, index=True)
+
+
+class StudentDocument(Base):
+    __tablename__ = "student_documents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("file_assets.id"), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(180))
+    document_type: Mapped[str] = mapped_column(String(40), index=True)
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, index=True)
