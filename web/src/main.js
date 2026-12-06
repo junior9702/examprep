@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, admissionsByClass: {}, schoolRegisterBySchool: {}, learnerProfile: null, learnerDocuments: [], learnerProfileHistory: [], interventionPlans: [], studentInterventionPlans: [], parentInterventionPlans: [], interventionOptions: [], interventionDashboard: null, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], attendanceHistory: {}, classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], parentStudyPlan: null, studyPlan: null, teacherLiveSessions: [], studentLiveSessions: [], parentLiveSessions: [], timetable: [], timetableSubstitutions: [], calendarEvents: [], announcements: [], communicationThreads: [], selectedCommunicationThread: 0, communicationMessages: [], wellbeingCases: [], myWellbeingReports: [], cbcPortfolio: [], cbcParentPortfolios: {}, cbcOutcomesBySchool: {}, cbcOutcomes: [], cbcRoster: [], cbcAssessments: [], cbcClassId: 0, selectedWellbeingCase: 0, wellbeingDetail: null, quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, admissionsByClass: {}, schoolRegisterBySchool: {}, learnerProfile: null, learnerDocuments: [], learnerProfileHistory: [], interventionPlans: [], studentInterventionPlans: [], parentInterventionPlans: [], interventionOptions: [], interventionDashboard: null, financeSchoolId: 0, financeOptions: [], financeCharges: [], financeLedger: null, studentFeeAccount: null, parentFeeAccounts: {}, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], attendanceHistory: {}, classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], parentStudyPlan: null, studyPlan: null, teacherLiveSessions: [], studentLiveSessions: [], parentLiveSessions: [], timetable: [], timetableSubstitutions: [], calendarEvents: [], announcements: [], communicationThreads: [], selectedCommunicationThread: 0, communicationMessages: [], wellbeingCases: [], myWellbeingReports: [], cbcPortfolio: [], cbcParentPortfolios: {}, cbcOutcomesBySchool: {}, cbcOutcomes: [], cbcRoster: [], cbcAssessments: [], cbcClassId: 0, selectedWellbeingCase: 0, wellbeingDetail: null, quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -107,10 +107,10 @@ async function refresh() {
   try {
     const role = user.role;
     if (role === "student") {
-      const [stats, assignments, materials, practiceCourses, studentExams, studentLiveSessions, studyPlan, studentInterventionPlans] = await Promise.all([
-        request("/api/student/dashboard"), request("/api/student/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/student/exams"), request("/api/student/live-sessions"), request("/api/student/study-plan"), request("/api/student/intervention-plans")
+      const [stats, assignments, materials, practiceCourses, studentExams, studentLiveSessions, studyPlan, studentInterventionPlans, studentFeeAccount] = await Promise.all([
+        request("/api/student/dashboard"), request("/api/student/assignments"), request("/api/files?purpose=study_material"), request("/api/courses"), request("/api/student/exams"), request("/api/student/live-sessions"), request("/api/student/study-plan"), request("/api/student/intervention-plans"), request("/api/student/fee-account")
       ]);
-      Object.assign(state, { stats, assignments, materials, practiceCourses, studentExams, studentLiveSessions, studyPlan, studentInterventionPlans });
+      Object.assign(state, { stats, assignments, materials, practiceCourses, studentExams, studentLiveSessions, studyPlan, studentInterventionPlans, studentFeeAccount });
       state.myWellbeingReports = await request("/api/wellbeing/my-reports");
       state.cbcPortfolio = await request("/api/student/competencies");
     } else if (role === "teacher") {
@@ -122,6 +122,9 @@ async function refresh() {
     } else if (role === "parent") {
       const [parentStudents, parentCommunicationOptions] = await Promise.all([request("/api/parent/students"), request("/api/parent/communication-options")]);
       Object.assign(state, { parentStudents, parentCommunicationOptions });
+      const parentFeeAccounts = {};
+      await Promise.all(parentStudents.map(async child => { parentFeeAccounts[child.id] = await request("/api/parent/students/" + child.id + "/fee-account"); }));
+      state.parentFeeAccounts = parentFeeAccounts;
       state.myWellbeingReports = await request("/api/wellbeing/my-reports");
       const portfolios = {};
       await Promise.all(parentStudents.map(async child => { portfolios[child.id] = await request("/api/parent/students/" + child.id + "/competencies"); }));
@@ -157,11 +160,11 @@ async function refresh() {
 
 function shell(content) {
   const nav = [["dashboard","Overview"],["announcements","Announcements"]];
-  if (user.role === "student") nav.push(["interventions","My support plan"],["competencies","CBC portfolio"],["wellbeing","Wellbeing & support"],["study-plan","Study planner"],["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"],["live-classroom","Live classroom"],["timetable","Timetable"]);
-  if (user.role === "parent") nav.push(["interventions","Learning support"],["competencies","CBC portfolios"],["wellbeing","Wellbeing & support"],["parent","My children"],["timetable","Timetable"],["communication","Messages"]);
+  if (user.role === "student") nav.push(["fees","My fees"],["interventions","My support plan"],["competencies","CBC portfolio"],["wellbeing","Wellbeing & support"],["study-plan","Study planner"],["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"],["live-classroom","Live classroom"],["timetable","Timetable"]);
+  if (user.role === "parent") nav.push(["fees","School fees"],["interventions","Learning support"],["competencies","CBC portfolios"],["wellbeing","Wellbeing & support"],["parent","My children"],["timetable","Timetable"],["communication","Messages"]);
   if (user.role === "teacher") nav.push(["interventions","Learner interventions"],["competencies","CBC assessment"],["wellbeing","Safeguarding cases"],["communication","Messages"],["teaching","Teaching workspace"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
   nav.push(["assignments","Assignments"],["materials","Study materials"]);
-  if (user.role === "administrator") nav.push(["interventions","Learner interventions"],["competencies","CBC outcomes"],["wellbeing","Safeguarding cases"],["communication","Messages"],["people","Users & courses"],["schools","School management"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
+  if (user.role === "administrator") nav.push(["finance","School finance"],["interventions","Learner interventions"],["competencies","CBC outcomes"],["wellbeing","Safeguarding cases"],["communication","Messages"],["people","Users & courses"],["schools","School management"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
   root.innerHTML = '<div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark small">EP</span><span>ExamPrep <b>Kenya</b></span></div><div class="side-caption">WORKSPACE</div><nav>' +
     nav.map(([id,label]) => '<button class="nav-item ' + (tab === id ? "active" : "") + '" data-tab="' + id + '">' + label + '</button>').join("") +
     '</nav><div class="sidebar-bottom"><div class="user-mini"><div class="avatar">' + esc((user.full_name || "U").slice(0,1).toUpperCase()) + '</div><div><b>' + esc(user.full_name) + '</b><small>' + esc(roleName(user.role)) + '</small></div></div><button class="nav-item" id="logout">Sign out</button></div></aside>' +
@@ -475,6 +478,8 @@ function render() {
       statCard(user.role === "administrator" ? "Courses" : "Submissions", user.role === "administrator" ? state.stats.courses : state.stats.submissions) +
       statCard(user.role === "administrator" ? "Lessons" : "Awaiting grading", user.role === "administrator" ? state.stats.lessons : state.stats.pending_grading) +
       '</div><div class="section-heading"><h2>Assignment workspace</h2></div>' + assignmentManager();
+  } else if (tab === "finance" && user.role === "administrator") { html = schoolFinanceWorkspace();
+  } else if (tab === "fees" && ["student","parent"].includes(user.role)) { html = feeAccountWorkspace();
   } else if (tab === "interventions") { html = interventionsWorkspace();
   } else if (tab === "study-plan" && user.role === "student") {
     html = studyPlannerWorkspace();
