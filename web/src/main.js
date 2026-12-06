@@ -796,7 +796,7 @@ function dashboardWorkspace() {
     '<div class="dashboard-metrics">' + metrics + '</div>' +
     '<section class="dashboard-quick"><div class="dashboard-section-title"><div><span class="eyebrow">QUICK ACCESS</span><h2>What would you like to do?</h2><p>Jump straight into the tools you use most.</p></div></div><div class="dashboard-action-grid">' + actions + '</div></section>' + focus;
 }
-\nfunction render() {
+function render() {
   if (!token || !user) return authView();
   let html = "";
   if (tab === "dashboard") {
