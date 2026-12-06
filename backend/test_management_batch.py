@@ -1718,10 +1718,12 @@ with TestClient(app) as client:
     school_admin_removed = client.delete(
         f"/api/admin/schools/{communication_school_id}/administrators/{assigned_school_admin.json()['user_id']}",
         headers=admin_headers)
+    restored_teacher = client.get("/api/auth/me", headers=school_admin_headers)
     check(school_admin_removed.status_code == 200
           and client.get(f"/api/admin/schools/{communication_school_id}/finance-options",
-                         headers=school_admin_headers).status_code == 403,
-          "Removing a school administrator immediately revokes school access")
+                         headers=school_admin_headers).status_code == 403
+          and restored_teacher.status_code == 200 and restored_teacher.json()["role"] == "teacher",
+          "Removing a school administrator revokes school access and restores the original staff role")
 
     print("\\nALL MANAGEMENT API TESTS PASSED")
 temp_dir.cleanup()
