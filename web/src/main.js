@@ -129,6 +129,21 @@ async function refresh() {
       const portfolios = {};
       await Promise.all(parentStudents.map(async child => { portfolios[child.id] = await request("/api/parent/students/" + child.id + "/competencies"); }));
       state.cbcParentPortfolios = portfolios;
+    } else if (role === "school_admin") {
+      const schools = await request("/api/admin/schools");
+      Object.assign(state, { schools });
+      state.financeSchoolId = Number(schools[0]?.id || 0);
+      if (state.financeSchoolId) {
+        const id = state.financeSchoolId;
+        const [financeOptions, financeCharges, financeLedger, financePaymentChannel] = await Promise.all([
+          request("/api/admin/schools/" + id + "/finance-options"),
+          request("/api/admin/schools/" + id + "/fee-charges"),
+          request("/api/admin/schools/" + id + "/fee-ledger"),
+          request("/api/admin/schools/" + id + "/payment-channel")
+        ]);
+        Object.assign(state, { financeOptions, financeCharges, financeLedger, financePaymentChannel });
+      }
+      tab = "finance";
     } else if (role === "administrator") {
       const [stats, users, courses, assignments, materials, schools, attendanceClasses, teacherLiveSessions, wellbeingCases] = await Promise.all([
         request("/api/admin/overview"), request("/api/admin/users"), request("/api/admin/courses"),
@@ -148,12 +163,14 @@ async function refresh() {
     } else {
       state.error = "This dashboard is not available for the current account role.";
     }
-    state.announcements = await request("/api/announcements");
-    state.timetable = await request("/api/timetable");
-    const [timetableSubstitutions, calendarEvents] = await Promise.all([
-      request("/api/timetable/substitutions"), request("/api/calendar/events")
-    ]);
-    Object.assign(state, { timetableSubstitutions, calendarEvents });
+    if (role !== "school_admin") {
+      state.announcements = await request("/api/announcements");
+      state.timetable = await request("/api/timetable");
+      const [timetableSubstitutions, calendarEvents] = await Promise.all([
+        request("/api/timetable/substitutions"), request("/api/calendar/events")
+      ]);
+      Object.assign(state, { timetableSubstitutions, calendarEvents });
+    }
   } catch (error) { state.error = error.message; }
   render();
 }
@@ -164,6 +181,7 @@ function shell(content) {
   if (user.role === "parent") nav.push(["fees","School fees"],["interventions","Learning support"],["competencies","CBC portfolios"],["wellbeing","Wellbeing & support"],["parent","My children"],["timetable","Timetable"],["communication","Messages"]);
   if (user.role === "teacher") nav.push(["interventions","Learner interventions"],["competencies","CBC assessment"],["wellbeing","Safeguarding cases"],["communication","Messages"],["teaching","Teaching workspace"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
   nav.push(["assignments","Assignments"],["materials","Study materials"]);
+  if (user.role === "school_admin") nav.push(["finance","School finance & M-Pesa"]);
   if (user.role === "administrator") nav.push(["finance","School finance"],["interventions","Learner interventions"],["competencies","CBC outcomes"],["wellbeing","Safeguarding cases"],["communication","Messages"],["people","Users & courses"],["schools","School management"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
   root.innerHTML = '<div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark small">EP</span><span>ExamPrep <b>Kenya</b></span></div><div class="side-caption">WORKSPACE</div><nav>' +
     nav.map(([id,label]) => '<button class="nav-item ' + (tab === id ? "active" : "") + '" data-tab="' + id + '">' + label + '</button>').join("") +
@@ -515,7 +533,7 @@ function render() {
       statCard(user.role === "administrator" ? "Courses" : "Submissions", user.role === "administrator" ? state.stats.courses : state.stats.submissions) +
       statCard(user.role === "administrator" ? "Lessons" : "Awaiting grading", user.role === "administrator" ? state.stats.lessons : state.stats.pending_grading) +
       '</div><div class="section-heading"><h2>Assignment workspace</h2></div>' + assignmentManager();
-  } else if (tab === "finance" && user.role === "administrator") { html = schoolFinanceWorkspace();
+  } else if (tab === "finance" && ["administrator","school_admin"].includes(user.role)) { html = schoolFinanceWorkspace();
   } else if (tab === "fees" && ["student","parent"].includes(user.role)) { html = feeAccountWorkspace();
   } else if (tab === "interventions") { html = interventionsWorkspace();
   } else if (tab === "study-plan" && user.role === "student") {
