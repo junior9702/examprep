@@ -65,14 +65,25 @@ function notice() {
   return "";
 }
 
+async function startGuestSession() {
+  try {
+    const result = await request("/api/auth/guest", { method:"POST" });
+    token=result.access_token; user=result.user;
+    localStorage.setItem("examprep_token",token);
+    localStorage.setItem("examprep_user",JSON.stringify(user));
+    tab="materials"; await refresh();
+  } catch(error) { state.error=error.message; authView("home"); }
+}
+
 function authView(mode = "home") {
   if (mode === "home") {
-    root.innerHTML = '<main class="public-home"><header class="public-nav"><a class="public-brand" href="#" aria-label="ExamPrep Kenya home"><span class="brand-mark">EP</span><span>ExamPrep <b>Kenya</b></span></a><div class="public-nav-actions"><button class="link-button" id="home-school-register">Register school</button><button class="secondary" id="home-sign-in">Sign in</button><button class="primary" id="home-get-started">Get started</button></div></header>' +
+    root.innerHTML = '<main class="public-home"><header class="public-nav"><a class="public-brand" href="#" aria-label="ExamPrep Kenya home"><span class="brand-mark">EP</span><span>ExamPrep <b>Kenya</b></span></a><div class="public-nav-actions"><button class="link-button" id="home-school-register">Register school</button><button class="link-button" id="home-guest">Explore as guest</button><button class="secondary" id="home-sign-in">Sign in</button><button class="primary" id="home-get-started">Get started</button></div></header>' +
       '<section class="public-hero"><div class="public-hero-copy"><p class="eyebrow">YOUR LEARNING JOURNEY STARTS HERE</p><h1>Prepare with purpose.<br><span>Progress with confidence.</span></h1><p>One place to learn, practise exam questions, complete assignments and understand how you are improving.</p><div class="public-hero-actions"><button class="primary hero-cta" id="hero-get-started">Get started <span aria-hidden="true">→</span></button><button class="link-button" id="hero-sign-in">I already have an account</button></div><div class="public-proof"><span>✓ Learn at your pace</span><span>✓ Practise and review</span><span>✓ Track your progress</span></div></div><div class="public-hero-art" aria-hidden="true"><div class="study-card"><div class="study-card-top"><span>YOUR STUDY SPACE</span><span class="study-dot"></span></div><div class="study-card-title">Today’s progress</div><div class="study-progress"><span></span></div><div class="study-card-stats"><div><b>Learn</b><small>Explore lessons</small></div><div><b>Practise</b><small>Test your knowledge</small></div></div><div class="study-check">✓ Keep going — every session counts</div></div><div class="hero-orbit orbit-one"></div><div class="hero-orbit orbit-two"></div></div></section>' +
       '<section class="public-features"><div class="public-section-heading"><p class="eyebrow">BUILT AROUND YOUR GOALS</p><h2>Everything you need to keep learning</h2><p>Simple tools to help you stay organised, build understanding and prepare for assessments.</p></div><div class="public-feature-grid"><article><span>01</span><h3>Structured lessons</h3><p>Follow published learning materials and continue from where you stopped.</p></article><article><span>02</span><h3>Practice exams</h3><p>Answer questions, submit your work and review your results.</p></article><article><span>03</span><h3>Assignments</h3><p>See your tasks, due dates, submissions and teacher feedback in one place.</p></article><article><span>04</span><h3>Progress insights</h3><p>Follow your learning activity and identify areas to improve.</p></article></div></section>' +
       '<section class="public-faq"><div class="public-section-heading"><p class="eyebrow">QUICK ANSWERS</p><h2>Frequently asked questions</h2><p>Here are a few things to know before you begin.</p></div><div class="faq-list"><details><summary>Who can create an ExamPrep account?</summary><p>Students and parents can register. Teacher and administrator accounts are created or assigned by a school administrator.</p></details><details><summary>What can I do after signing in?</summary><p>Your dashboard gives you access to the tools available for your account, such as lessons, practice exams, assignments, reports or parent updates.</p></details><details><summary>Can I practise questions more than once?</summary><p>Yes. You can return to available practice exams and make another attempt to keep improving.</p></details><details><summary>How do parents follow a learner’s progress?</summary><p>Parents can view learners securely linked to their account by the school, including available learning and attendance updates.</p></details><details><summary>How do I get a teacher or administrator account?</summary><p>Contact your school administrator. Staff roles are assigned by an administrator rather than through public registration.</p></details></div></section>' +
       '<section class="public-bottom-cta"><div><p class="eyebrow">TAKE THE NEXT STEP</p><h2>Ready to make your next study session count?</h2><p>Create your student account and start exploring ExamPrep.</p></div><button class="primary hero-cta" id="bottom-get-started">Get started <span aria-hidden="true">→</span></button></section><footer class="public-footer">© ' + new Date().getFullYear() + ' ExamPrep Kenya · Learn. Practise. Progress.</footer></main>';
     document.querySelector("#home-school-register").addEventListener("click", () => authView("school-register"));
+    document.querySelector("#home-guest").addEventListener("click", startGuestSession);
     ["#home-get-started", "#hero-get-started", "#bottom-get-started"].forEach(selector => document.querySelector(selector).addEventListener("click", () => authView("register")));
     ["#home-sign-in", "#hero-sign-in"].forEach(selector => document.querySelector(selector).addEventListener("click", () => authView("login")));
     return;
@@ -157,6 +168,9 @@ async function refresh() {
       const portfolios = {};
       await Promise.all(parentStudents.map(async child => { portfolios[child.id] = await request("/api/parent/students/" + child.id + "/competencies"); }));
       state.cbcParentPortfolios = portfolios;
+    } else if (role === "guest") {
+      const [practiceCourses, materials] = await Promise.all([request("/api/courses"),request("/api/files?purpose=study_material")]);
+      Object.assign(state,{practiceCourses,materials}); tab="materials";
     } else if (role === "school_admin") {
       const schools = await request("/api/admin/schools");
       Object.assign(state, { schools });
@@ -195,7 +209,7 @@ async function refresh() {
     } else {
       state.error = "This dashboard is not available for the current account role.";
     }
-    if (role !== "school_admin") {
+    if (!["school_admin","guest"].includes(role)) {
       state.announcements = await request("/api/announcements");
       state.timetable = await request("/api/timetable");
       const [timetableSubstitutions, calendarEvents] = await Promise.all([
@@ -208,13 +222,14 @@ async function refresh() {
 }
 
 function shell(content) {
-  const nav = [["dashboard","Overview"],["announcements","Announcements"]];
+  const nav = user.role === "guest" ? [["dashboard","Guest home"],["learning","Explore courses"],["materials","My uploads"]] : user.role === "school_admin" ? [["dashboard","Overview"],["school-profile","School profile"],["announcements","Announcements"],["materials","Learning materials"],["hr","Staff & HR"],["finance","Finance & fees"],["payroll","Payroll"]] : [["dashboard","Overview"],["announcements","Announcements"]];
   if (user.role === "student") nav.push(["fees","My fees"],["interventions","My support plan"],["competencies","CBC portfolio"],["wellbeing","Wellbeing & support"],["study-plan","Study planner"],["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"],["live-classroom","Live classroom"],["timetable","Timetable"]);
   if (user.role === "parent") nav.push(["fees","School fees"],["interventions","Learning support"],["competencies","CBC portfolios"],["wellbeing","Wellbeing & support"],["parent","My children"],["timetable","Timetable"],["communication","Messages"]);
   if (user.role === "teacher") nav.push(["careers","Job opportunities"],["interventions","Learner interventions"],["competencies","CBC assessment"],["wellbeing","Safeguarding cases"],["communication","Messages"],["teaching","Teaching workspace"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"],["hr","Staff & HR"],["payroll","Payroll & payslips"]);
-  nav.push(["assignments","Assignments"],["materials","Study materials"]);
-  if (user.role === "school_admin") nav.push(["finance","School finance & M-Pesa"],["hr","Staff & HR"],["payroll","Payroll & payslips"]);
-  if (user.role === "administrator") nav.push(["finance","School finance"],["hr","Staff & HR"],["payroll","Payroll & payslips"],["interventions","Learner interventions"],["competencies","CBC outcomes"],["wellbeing","Safeguarding cases"],["communication","Messages"],["people","Users & courses"],["schools","School management"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"]);
+  if (["teacher","administrator"].includes(user.role)) nav.push(["assignments","Assignments"],["materials","Study materials"]);
+  if (user.role === "school_admin") nav.push(["assignments","Assignments"]);
+
+  if (user.role === "administrator") nav.splice(1,0,["registered-schools","Registered schools"]);
   const navIcons = {dashboard:"⌂",announcements:"◉",fees:"▤",interventions:"✳",competencies:"✦",wellbeing:"♡","study-plan":"◷",learning:"▱",practice:"✎","exam-results":"▥","live-classroom":"◉",timetable:"▦",communication:"✉",careers:"↗",teaching:"▣",attendance:"✓",exams:"▤",reports:"▥",analytics:"⌁",hr:"♙",payroll:"▧",assignments:"☷",materials:"▤",finance:"◈",people:"♧",schools:"⌂"};
   const firstName = (user.full_name || "there").trim().split(/\s+/)[0];
   const todayLabel = new Date().toLocaleDateString("en-KE",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
@@ -261,7 +276,19 @@ function shell(content) {
 
 }
 
-function tabTitle() { return ({ careers:"Teaching job opportunities", finance:"School finance & fees", hr:"Staff & human resources", payroll:"Payroll & payslips", fees:"School fee account", interventions:"Learner intervention & recovery", dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", exams:"Examination management", reports:"Class performance reports", analytics:"Examination analytics", parent:"Parent portal", announcements:"Announcements", "study-plan":"Study planner & revision goals", wellbeing:"Student wellbeing & safeguarding", competencies:"CBC competencies & learner portfolios", "live-classroom":"Live classroom", timetable:"Class timetable" })[tab] || "Dashboard"; }
+function guestWorkspace() {
+  return '<section class="workspace-hero"><div><p class="eyebrow">GUEST LEARNING SPACE</p><h2>Explore learning at your own pace.</h2><p>Browse published courses and upload your own educational resources without joining a school.</p><button class="primary" data-tab="materials">Open my private materials →</button></div></section><div class="stats-grid">'+statCard("Available courses",(state.practiceCourses||[]).length)+statCard("My private uploads",(state.materials||[]).length)+'</div><div class="panel"><h3>Guest privacy</h3><p>Your uploads are visible only to this guest session. Schools cannot browse or download them.</p></div><div class="panel"><h3>Explore courses</h3>'+((state.practiceCourses||[]).map(x=>'<div class="review-row"><div><b>'+esc(x.title)+'</b><small>'+esc(x.category)+' · '+esc(x.subject)+'</small></div><span class="pill">Published</span></div>').join("")||'<p class="muted">No public courses are available yet.</p>')+'</div>';
+}
+function schoolProfileWorkspace() {
+  const school=(state.schools||[])[0];
+  if(!school)return '<div class="empty">No school is linked to this administrator account.</div>';
+  return '<div class="section-heading"><div><p class="eyebrow">YOUR SCHOOL</p><h2>'+esc(school.name)+'</h2><p>School information and account status for your own institution.</p></div><span class="pill">'+(school.is_active?"Active":"Pending approval")+'</span></div><div class="stats-grid">'+statCard("School code",school.code)+statCard("County",school.county||"Not set")+statCard("Classes",school.classes??"—")+'</div><div class="panel"><p>This workspace is scoped to your school. Other schools’ learners, finances and teaching materials are not available here.</p></div>';
+}
+function platformRegisteredSchoolsWorkspace() {
+  const schools=state.schools||[];
+  return '<div class="section-heading"><div><p class="eyebrow">PLATFORM OPERATIONS</p><h2>Registered schools</h2><p>Review registrations and activation status. School-level records and private learning materials are managed by each school.</p></div></div><form id="school-form" class="panel create-panel"><h3>Register a school</h3><div class="question-option-grid"><label>School name<input name="name" required maxlength="200"></label><label>School code<input name="code" required maxlength="40" pattern="[A-Za-z0-9_-]+"></label></div><label>County<input name="county" maxlength="100"></label><button class="primary">Register school</button></form><div class="stats-grid">'+statCard("Registered schools",schools.length)+statCard("Active",schools.filter(x=>x.is_active).length)+statCard("Awaiting approval",schools.filter(x=>!x.is_active).length)+'</div>'+(schools.map(x=>'<article class="panel school-card"><div class="panel-head"><div><span class="pill">'+esc(x.code)+'</span><h3>'+esc(x.name)+'</h3><p class="muted">'+esc(x.county||"County not set")+'</p></div><span class="pill">'+(x.is_active?"Active":"Pending approval")+'</span></div>'+(x.is_active?"":'<button class="primary" data-approve-school="'+x.id+'">Approve school & activate principal</button>')+'</article>').join("")||'<div class="empty">No schools have registered yet.</div>');
+}
+function tabTitle() { return ({ "school-profile":"School profile", "registered-schools":"Registered schools", careers:"Teaching job opportunities", finance:"School finance & fees", hr:"Staff & human resources", payroll:"Payroll & payslips", fees:"School fee account", interventions:"Learner intervention & recovery", dashboard:"Your dashboard", practice:"Practice exams", learning:"Learning centre", teaching:"Teaching workspace", assignments:"Assignments", materials:"Study materials", people:"Platform management", schools:"School management", attendance:"Attendance register", exams:"Examination management", reports:"Class performance reports", analytics:"Examination analytics", parent:"Parent portal", announcements:"Announcements", "study-plan":"Study planner & revision goals", wellbeing:"Student wellbeing & safeguarding", competencies:"CBC competencies & learner portfolios", "live-classroom":"Live classroom", timetable:"Class timetable" })[tab] || "Dashboard"; }
 function statCard(label, value) { return '<article class="stat-card"><span>' + esc(label) + '</span><strong>' + esc(value ?? 0) + '</strong></article>'; }
 function fileCard(file) {
   return '<article class="file-card"><div class="file-icon">FILE</div><div class="file-info"><b>' + esc(file.original_name) + '</b><small>' + Math.max(1, Math.round((file.size_bytes || 0)/1024)) + ' KB</small></div><button class="secondary" data-download="' + file.id + '">Download</button></article>';
@@ -803,8 +830,12 @@ function dashboardWorkspace() {
 function render() {
   if (!token || !user) return authView();
   let html = "";
-  if (tab === "dashboard") {
+  if (tab === "dashboard" && user.role === "guest") {
+    html = guestWorkspace();
+  } else if (tab === "dashboard") {
     html = dashboardWorkspace();
+  } else if (tab === "school-profile" && user.role === "school_admin") { html = schoolProfileWorkspace();
+  } else if (tab === "registered-schools" && user.role === "administrator") { html = platformRegisteredSchoolsWorkspace();
   } else if (tab === "finance" && ["administrator","school_admin"].includes(user.role)) { html = schoolFinanceWorkspace();
   } else if (tab === "careers" && user.role === "teacher") { html = careerWorkspace();
   } else if (tab === "hr" && ["administrator","school_admin","teacher"].includes(user.role)) { html = schoolHrWorkspace();
