@@ -1267,7 +1267,7 @@ with TestClient(app) as client:
         stk_external_reference = stk_attempt.external_reference
     callback_url = "/api/payments/payhero/school-callback/" + os.environ["PAYHERO_CALLBACK_TOKEN"]
     success_callback = {"status":True,"response":{
-        "Amount":1000,"CheckoutRequestID":"ws_CO_TEST_FEE_001",
+        "Amount":3500,"CheckoutRequestID":"ws_CO_TEST_FEE_001",
         "ExternalReference":stk_external_reference,"MerchantRequestID":"merchant-test",
         "MpesaReceiptNumber":"QWERTY12345","Phone":"+254712345678",
         "ResultCode":0,"ResultDesc":"The service request is processed successfully.","Status":"Success"}}
@@ -1276,7 +1276,7 @@ with TestClient(app) as client:
     student_fee_account_after_stk = client.get("/api/student/fee-account", headers=student_headers)
     check(callback_success.status_code == 200 and callback_success.json()["status"] == "success"
           and callback_duplicate.status_code == 200 and callback_duplicate.json()["duplicate"] is True
-          and student_fee_account_after_stk.json()["summary"]["paid_kes"] == 2500,
+          and student_fee_account_after_stk.json()["summary"]["paid_kes"] == 5000,
           "Verified PayHero callback creates one receipt and duplicate callbacks are idempotent")
     other_attempt_access = client.get(
         "/api/fee-payment-attempts/" + str(stk_started.json()["attempt_id"]),
@@ -1284,10 +1284,10 @@ with TestClient(app) as client:
     check(other_attempt_access.status_code in (403,404),
           "Another learner cannot inspect a fee payment attempt")
     parent_fee_account = client.get(f"/api/parent/students/{communication_student_id}/fee-account", headers=parent_headers)
-    check(parent_fee_account.status_code == 200 and parent_fee_account.json()["summary"]["balance_kes"] == 2500,
+    check(parent_fee_account.status_code == 200 and parent_fee_account.json()["summary"]["balance_kes"] == 0,
           "Linked parent sees the learner's fee balance and payment receipt")
     student_fee_account = client.get("/api/student/fee-account", headers=student_headers)
-    check(student_fee_account.status_code == 200 and student_fee_account.json()["summary"]["paid_kes"] == 2500,
+    check(student_fee_account.status_code == 200 and student_fee_account.json()["summary"]["paid_kes"] == 5000,
           "Learner can view their own fee account")
     unauthorised_fee_ledger = client.get(f"/api/admin/schools/{communication_school_id}/fee-ledger")
     check(unauthorised_fee_ledger.status_code == 401,
@@ -1295,11 +1295,9 @@ with TestClient(app) as client:
     overpayment = client.post(f"/api/admin/fee-invoices/{fee_invoice_id}/payments", headers=admin_headers,
         json={"receipt_number":"TEST-FEE-003","amount_kes":4000,"payment_method":"cash"})
     check(overpayment.status_code == 422, "Payments above the outstanding invoice balance are rejected")
-    final_fee_payment = client.post(f"/api/admin/fee-invoices/{fee_invoice_id}/payments", headers=admin_headers,
-        json={"receipt_number":"TEST-FEE-004","amount_kes":2500,"payment_method":"cash"})
     final_fee_ledger = client.get(f"/api/admin/schools/{communication_school_id}/fee-ledger?student_id={communication_student_id}", headers=admin_headers)
-    check(final_fee_payment.status_code == 201 and final_fee_ledger.json()["invoices"][0]["status"] == "paid",
-          "Fully settled invoice is marked paid in the ledger")
+    check(final_fee_ledger.status_code == 200 and final_fee_ledger.json()["invoices"][0]["status"] == "paid",
+          "Automatically reconciled M-Pesa payment settles the invoice in the school ledger")
     outcome_response = client.post(f"/api/admin/schools/{communication_school_id}/competencies",
         headers=admin_headers, json={"class_level":"Grade 8","learning_area":"Mathematics",
         "strand":"Numbers","sub_strand":"Fractions",
