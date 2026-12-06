@@ -222,14 +222,14 @@ async function refresh() {
 }
 
 function shell(content) {
-  const nav = user.role === "guest" ? [["dashboard","Guest home"],["learning","Explore courses"],["materials","My uploads"]] : user.role === "school_admin" ? [["dashboard","Overview"],["school-profile","School profile"],["announcements","Announcements"],["materials","Learning materials"],["hr","Staff & HR"],["finance","Finance & fees"],["payroll","Payroll"]] : [["dashboard","Overview"],["announcements","Announcements"]];
+  const nav = user.role === "guest" ? [["dashboard","Guest home"],["materials","My uploads"]] : user.role === "school_admin" ? [["dashboard","Overview"],["school-profile","School profile"],["announcements","Announcements"],["materials","Learning materials"],["hr","Staff & HR"],["finance","Finance & fees"],["payroll","Payroll"]] : user.role === "administrator" ? [["dashboard","Overview"],["registered-schools","Registered schools"]] : [["dashboard","Overview"],["announcements","Announcements"]];
   if (user.role === "student") nav.push(["fees","My fees"],["interventions","My support plan"],["competencies","CBC portfolio"],["wellbeing","Wellbeing & support"],["study-plan","Study planner"],["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"],["live-classroom","Live classroom"],["timetable","Timetable"]);
   if (user.role === "parent") nav.push(["fees","School fees"],["interventions","Learning support"],["competencies","CBC portfolios"],["wellbeing","Wellbeing & support"],["parent","My children"],["timetable","Timetable"],["communication","Messages"]);
   if (user.role === "teacher") nav.push(["careers","Job opportunities"],["interventions","Learner interventions"],["competencies","CBC assessment"],["wellbeing","Safeguarding cases"],["communication","Messages"],["teaching","Teaching workspace"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"],["hr","Staff & HR"],["payroll","Payroll & payslips"]);
-  if (["teacher","administrator"].includes(user.role)) nav.push(["assignments","Assignments"],["materials","Study materials"]);
+  if (user.role === "teacher") nav.push(["assignments","Assignments"],["materials","Study materials"]);
   if (user.role === "school_admin") nav.push(["assignments","Assignments"]);
 
-  if (user.role === "administrator") nav.splice(1,0,["registered-schools","Registered schools"]);
+
   const navIcons = {dashboard:"⌂",announcements:"◉",fees:"▤",interventions:"✳",competencies:"✦",wellbeing:"♡","study-plan":"◷",learning:"▱",practice:"✎","exam-results":"▥","live-classroom":"◉",timetable:"▦",communication:"✉",careers:"↗",teaching:"▣",attendance:"✓",exams:"▤",reports:"▥",analytics:"⌁",hr:"♙",payroll:"▧",assignments:"☷",materials:"▤",finance:"◈",people:"♧",schools:"⌂"};
   const firstName = (user.full_name || "there").trim().split(/\s+/)[0];
   const todayLabel = new Date().toLocaleDateString("en-KE",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
@@ -876,10 +876,13 @@ function render() {
     html = parentWorkspace();
   } else if (tab === "assignments") {
     html = user.role === "student" ? '<div class="section-heading"><h2>Your assignments</h2><p>Submit your written response and attach supporting files.</p></div>' + (state.assignments.map(assignmentCard).join("") || '<div class="empty">No assignments are available yet.</div>') : '<div class="section-heading"><h2>Assignment workspace</h2><p>Create assignments and review student work.</p></div>' + assignmentManager();
+  } else if (tab === "learning" && user.role === "guest") {
+    html = guestWorkspace();
   } else if (tab === "materials") {
-    html = '<div class="section-heading"><h2>Learning materials</h2><p>Private files are shared through secure, time-limited download links.</p></div>' +
-      (user.role !== "student" ? '<form id="material-form" class="panel upload-panel"><h3>Upload study material</h3><label>Choose a PDF or image<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required></label><button class="primary">Upload material</button></form>' : "") +
-      (state.materials.map(fileCard).join("") || '<div class="empty">No study materials are available yet.</div>');
+    const canUpload = ["teacher","administrator","school_admin","guest"].includes(user.role);
+    const schoolSelect = user.role === "school_admin" ? '<label>School<select name="school_id" required>' + (state.schools || []).map(x => '<option value="' + x.id + '">' + esc(x.name) + '</option>').join("") + '</select></label>' : "";
+    const privacyNote = user.role === "guest" ? "Your uploads are private to this guest session and are never shared with schools." : ["school_admin","teacher"].includes(user.role) ? "Materials uploaded to your school are only available to authorised members of that school." : "Published platform resources are available to learners; private school and guest uploads remain isolated.";
+    html = '<div class="section-heading"><h2>Learning materials</h2><p>' + privacyNote + '</p></div>' + (canUpload ? '<form id="material-form" class="panel upload-panel"><h3>Upload educational material</h3>' + schoolSelect + '<label>Choose a PDF or image<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required></label><button class="primary">Upload material</button></form>' : "") + (state.materials.map(fileCard).join("") || '<div class="empty">No study materials are available in this workspace yet.</div>');
   } else if (tab === "people") {
     html = '<div class="section-heading"><h2>Users & courses</h2><p>Assign staff roles and manage learning courses.</p></div><div class="panel"><h3>User accounts</h3>' +
       state.users.map((account) => '<div class="user-row"><div><b>' + esc(account.full_name) + '</b><small>' + esc(account.email) + ' · ' + esc(account.role) + '</small></div><select data-role-user="' + account.id + '"><option value="student" ' + (account.role==="student"?"selected":"") + '>Student</option><option value="teacher" ' + (account.role==="teacher"?"selected":"") + '>Teacher</option><option value="parent" ' + (account.role==="parent"?"selected":"") + '>Parent</option><option value="administrator" ' + (account.role==="administrator"?"selected":"") + '>Administrator</option></select></div>').join("") +
@@ -1034,13 +1037,13 @@ function assignmentManager() {
   return html;
 }
 
-async function uploadFile(file, purpose, assignmentId) {
+async function uploadFile(file, purpose, assignmentId, schoolId = null) {
   const extension = file.name.split(".").pop().toLowerCase();
   const types = { pdf:"application/pdf", jpg:"image/jpeg", jpeg:"image/jpeg", png:"image/png", webp:"image/webp" };
   const contentType = types[extension];
   if (!contentType) throw new Error("Choose a PDF, JPG, PNG or WEBP file.");
   if (!file.size || file.size > 20 * 1024 * 1024) throw new Error("File must be smaller than 20 MB.");
-  const init = await request("/api/files/create-upload", { method:"POST", body:JSON.stringify({ filename:file.name, content_type:contentType, size_bytes:file.size, purpose, assignment_id:assignmentId ?? null, course_id:null }) });
+  const init = await request("/api/files/create-upload", { method:"POST", body:JSON.stringify({ filename:file.name, content_type:contentType, size_bytes:file.size, purpose, assignment_id:assignmentId ?? null, course_id:null, school_id:schoolId }) });
   const uploaded = await fetch(init.upload_url, { method:"PUT", headers:{ "Content-Type":contentType }, body:file });
   if (!uploaded.ok) throw new Error("Supabase upload failed (" + uploaded.status + ").");
   return request("/api/files/" + init.file_id + "/complete", { method:"POST" });
@@ -1968,8 +1971,9 @@ const studyTaskForm = document.querySelector("#study-task-form");
   }));
   const materialForm = document.querySelector("#material-form");
   if (materialForm) materialForm.addEventListener("submit", async (event) => {
-    event.preventDefault(); const file = new FormData(materialForm).get("file");
-    try { await uploadFile(file, "study_material"); state.message="Study material uploaded."; await refresh(); tab="materials"; render(); }
+    event.preventDefault(); const data = new FormData(materialForm), file = data.get("file");
+    const schoolId = data.get("school_id") ? Number(data.get("school_id")) : null;
+    try { await uploadFile(file, "study_material", null, schoolId); state.message="Study material uploaded to your private workspace."; await refresh(); tab="materials"; render(); }
     catch(error) { state.error=error.message; render(); }
   });
   document.querySelectorAll("[data-review]").forEach((button) => button.addEventListener("click", async () => {
