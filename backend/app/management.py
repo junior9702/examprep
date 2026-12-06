@@ -3998,6 +3998,24 @@ class InterventionReviewCreate(BaseModel):
     agreed_actions: str = Field(default="", max_length=5000)
     next_review_date: date | None = None
 
+class SchoolFeeChargeCreate(BaseModel):
+    class_id: int | None = None
+    academic_year: str = Field(min_length=4, max_length=12)
+    term_name: str = Field(default="", max_length=40)
+    description: str = Field(min_length=2, max_length=180)
+    amount_kes: int = Field(gt=0, le=10000000)
+    due_date: date
+
+
+class StudentFeePaymentCreate(BaseModel):
+    receipt_number: str = Field(min_length=3, max_length=60)
+    amount_kes: int = Field(gt=0, le=10000000)
+    payment_method: str
+    transaction_reference: str = Field(default="", max_length=100)
+    payer_name: str = Field(default="", max_length=160)
+    notes: str = Field(default="", max_length=1000)
+
+
 
 def _intervention_baseline(class_id, student_id, db, approved_after=None):
     query = select(models.TermReportCardRecord).join(
@@ -4317,3 +4335,213 @@ def parent_intervention_plans(student_id: int, db: Session = Depends(get_db),
         models.LearnerInterventionPlan.status.in_(["active", "completed"])
     ).order_by(models.LearnerInterventionPlan.created_at.desc())).all()
     return [_intervention_data(x, db) for x in plans]
+
+
+# School finance: fee schedules, invoices, receipts and account balances.
+def _fee_invoice_data(invoice: models.StudentFeeInvoice, db: Session):
+    charge = db.get(models.SchoolFeeCharge, invoice.charge_id)
+    student = db.get(models.User, invoice.student_id)
+    school = db.get(models.School, invoice.school_id)
+    payments = db.scalars(select(models.StudentFeePayment).where(
+        models.StudentFeePayment.invoice_id == invoice.id
+    ).order_by(models.StudentFeePayment.received_at, models.StudentFeePayment.id)).all()
+    paid = sum(p.amount_kes for p in payments)
+    balance = max(invoice.amount_kes - paid, 0)
+    status = "paid" if balance == 0 else ("overdue" if charge and charge.due_date < date.today() else ("partial" if paid else "unpaid"))
+    return {
+        "id": invoice.id, "school_id": invoice.school_id,
+        "school_name": school.name if school else "",
+        "charge_id": invoice.charge_id, "description": charge.description if charge else "Fee",
+        "academic_year": charge.academic_year if charge else "",
+        "term_name": charge.term_name if charge else "",
+        "due_date": charge.due_date if charge else None,
+        "class_id": invoice.class_id, "student_id": invoice.student_id,
+        "student_name": student.full_name if student else "Learner",
+        "amount_kes": invoice.amount_kes, "paid_kes": paid, "balance_kes": balance,
+        "status": status, "created_at": invoice.created_at,
+        "payments": [{"id": p.id, "receipt_number": p.receipt_number,
+            "amount_kes": p.amount_kes, "payment_method": p.payment_method,
+            "transaction_reference": p.transaction_reference, "payer_name": p.payer_name,
+            "notes": p.notes, "received_at": p.received_at,
+            "received_by": (db.get(models.User, p.received_by).full_name if db.get(models.User, p.received_by) else "")}
+            for p in payments]
+    }
+
+
+@router.post("/api/admin/schools/{school_id}/fee-charges", status_code=201)
+def create_school_fee_charge(school_id: int, data: SchoolFeeChargeCreate,
+    db: Session = Depends(get_db), admin: models.User = Depends(require_roles("administrator"))):
+    school = db.get(models.School, school_id)
+    if not school:
+        raise HTTPException(404, "School not found")
+    class_id = data.class_id
+    if class_id is not None:
+        cls = db.get(models.SchoolClass, class_id)
+        if not cls or cls.school_id != school_id or cls.academic_year != data.academic_year:
+            raise HTTPException(422, "Choose a class from this school and academic year")
+    duplicate = db.scalar(select(models.SchoolFeeCharge).where(
+        models.SchoolFeeCharge.school_id == school_id,
+        models.SchoolFeeCharge.class_id == class_id,
+        models.SchoolFeeCharge.academic_year == data.academic_year.strip(),
+        models.SchoolFeeCharge.term_name == data.term_name.strip(),
+        models.SchoolFeeCharge.description == data.description.strip()))
+    if duplicate:
+        raise HTTPException(409, "A matching fee charge already exists")
+    charge = models.SchoolFeeCharge(school_id=school_id, class_id=class_id,
+        academic_year=data.academic_year.strip(), term_name=data.term_name.strip(),
+        description=data.description.strip(), amount_kes=data.amount_kes,
+        due_date=data.due_date, created_by=admin.id)
+    db.add(charge); db.commit(); db.refresh(charge)
+    return {"id": charge.id, "school_id": school_id, "class_id": class_id,
+        "academic_year": charge.academic_year, "term_name": charge.term_name,
+        "description": charge.description, "amount_kes": charge.amount_kes,
+        "due_date": charge.due_date, "is_active": charge.is_active}
+
+
+@router.get("/api/admin/schools/{school_id}/fee-charges")
+def list_school_fee_charges(school_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))):
+    if not db.get(models.School, school_id):
+        raise HTTPException(404, "School not found")
+    charges = db.scalars(select(models.SchoolFeeCharge).where(
+        models.SchoolFeeCharge.school_id == school_id
+    ).order_by(models.SchoolFeeCharge.academic_year.desc(), models.SchoolFeeCharge.due_date)).all()
+    return [{"id": c.id, "class_id": c.class_id, "academic_year": c.academic_year,
+        "term_name": c.term_name, "description": c.description,
+        "amount_kes": c.amount_kes, "due_date": c.due_date, "is_active": c.is_active}
+        for c in charges]
+
+
+@router.post("/api/admin/fee-charges/{charge_id}/generate-invoices")
+def generate_school_fee_invoices(charge_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))):
+    charge = db.get(models.SchoolFeeCharge, charge_id)
+    if not charge:
+        raise HTTPException(404, "Fee charge not found")
+    if not charge.is_active:
+        raise HTTPException(409, "This fee charge is inactive")
+    class_query = select(models.SchoolClass).where(
+        models.SchoolClass.school_id == charge.school_id,
+        models.SchoolClass.academic_year == charge.academic_year)
+    if charge.class_id is not None:
+        class_query = class_query.where(models.SchoolClass.id == charge.class_id)
+    classes = db.scalars(class_query).all()
+    created = 0
+    for cls in classes:
+        enrollments = db.scalars(select(models.SchoolEnrollment).where(
+            models.SchoolEnrollment.class_id == cls.id)).all()
+        for enrollment in enrollments:
+            existing = db.scalar(select(models.StudentFeeInvoice).where(
+                models.StudentFeeInvoice.charge_id == charge.id,
+                models.StudentFeeInvoice.student_id == enrollment.student_id))
+            if existing:
+                continue
+            db.add(models.StudentFeeInvoice(school_id=charge.school_id,
+                charge_id=charge.id, class_id=cls.id, student_id=enrollment.student_id,
+                amount_kes=charge.amount_kes, created_by=admin.id))
+            created += 1
+    db.commit()
+    return {"charge_id": charge.id, "created_invoices": created,
+        "message": "Invoices generated. Existing invoices were left unchanged."}
+
+
+@router.get("/api/admin/schools/{school_id}/fee-ledger")
+def school_fee_ledger(school_id: int, class_id: int | None = None,
+    student_id: int | None = None, status: str | None = None,
+    db: Session = Depends(get_db), admin: models.User = Depends(require_roles("administrator"))):
+    if not db.get(models.School, school_id):
+        raise HTTPException(404, "School not found")
+    query = select(models.StudentFeeInvoice).where(models.StudentFeeInvoice.school_id == school_id)
+    if class_id is not None:
+        cls = db.get(models.SchoolClass, class_id)
+        if not cls or cls.school_id != school_id:
+            raise HTTPException(404, "Class not found in this school")
+        query = query.where(models.StudentFeeInvoice.class_id == class_id)
+    if student_id is not None:
+        query = query.where(models.StudentFeeInvoice.student_id == student_id)
+    invoices = [_fee_invoice_data(x, db) for x in db.scalars(
+        query.order_by(models.StudentFeeInvoice.created_at.desc(), models.StudentFeeInvoice.id.desc())).all()]
+    if status:
+        if status not in {"unpaid", "partial", "paid", "overdue"}:
+            raise HTTPException(422, "Invalid fee status")
+        invoices = [x for x in invoices if x["status"] == status]
+    return {"summary": {"invoice_count": len(invoices),
+        "billed_kes": sum(x["amount_kes"] for x in invoices),
+        "collected_kes": sum(x["paid_kes"] for x in invoices),
+        "outstanding_kes": sum(x["balance_kes"] for x in invoices),
+        "overdue_kes": sum(x["balance_kes"] for x in invoices if x["status"] == "overdue")},
+        "invoices": invoices}
+
+
+@router.post("/api/admin/fee-invoices/{invoice_id}/payments", status_code=201)
+def record_school_fee_payment(invoice_id: int, data: StudentFeePaymentCreate,
+    db: Session = Depends(get_db), admin: models.User = Depends(require_roles("administrator"))):
+    invoice = db.get(models.StudentFeeInvoice, invoice_id)
+    if not invoice:
+        raise HTTPException(404, "Fee invoice not found")
+    method = data.payment_method.strip().lower()
+    if method not in {"mpesa", "cash", "bank", "cheque", "other"}:
+        raise HTTPException(422, "Payment method must be mpesa, cash, bank, cheque or other")
+    if method in {"mpesa", "bank", "cheque"} and not data.transaction_reference.strip():
+        raise HTTPException(422, "A transaction reference is required for this payment method")
+    if db.scalar(select(models.StudentFeePayment).where(
+        models.StudentFeePayment.receipt_number == data.receipt_number.strip())):
+        raise HTTPException(409, "Receipt number already exists")
+    if data.transaction_reference.strip() and db.scalar(select(models.StudentFeePayment).where(
+        models.StudentFeePayment.school_id == invoice.school_id,
+        models.StudentFeePayment.transaction_reference == data.transaction_reference.strip())):
+        raise HTTPException(409, "This transaction reference has already been recorded")
+    payments = db.scalars(select(models.StudentFeePayment).where(
+        models.StudentFeePayment.invoice_id == invoice_id)).all()
+    paid = sum(p.amount_kes for p in payments)
+    balance = invoice.amount_kes - paid
+    if data.amount_kes > balance:
+        raise HTTPException(422, f"Payment exceeds outstanding balance of KSh {max(balance, 0)}")
+    payment = models.StudentFeePayment(school_id=invoice.school_id, invoice_id=invoice.id,
+        receipt_number=data.receipt_number.strip(), amount_kes=data.amount_kes,
+        payment_method=method, transaction_reference=data.transaction_reference.strip(),
+        payer_name=data.payer_name.strip(), notes=data.notes.strip(), received_by=admin.id)
+    db.add(payment); db.commit(); db.refresh(payment)
+    return {"id": payment.id, "receipt_number": payment.receipt_number,
+        "invoice_id": invoice.id, "amount_kes": payment.amount_kes,
+        "payment_method": payment.payment_method, "received_at": payment.received_at,
+        "balance_kes": balance - payment.amount_kes}
+
+
+@router.get("/api/admin/fee-invoices/{invoice_id}")
+def admin_fee_invoice(invoice_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))):
+    invoice = db.get(models.StudentFeeInvoice, invoice_id)
+    if not invoice:
+        raise HTTPException(404, "Fee invoice not found")
+    return _fee_invoice_data(invoice, db)
+
+
+@router.get("/api/parent/students/{student_id}/fee-account")
+def parent_student_fee_account(student_id: int, db: Session = Depends(get_db),
+    parent: models.User = Depends(require_roles("parent"))):
+    linked = db.scalar(select(models.ParentStudentLink).where(
+        models.ParentStudentLink.parent_id == parent.id,
+        models.ParentStudentLink.student_id == student_id))
+    if not linked:
+        raise HTTPException(404, "Linked learner not found")
+    invoices = [_fee_invoice_data(x, db) for x in db.scalars(
+        select(models.StudentFeeInvoice).where(models.StudentFeeInvoice.student_id == student_id)
+        .order_by(models.StudentFeeInvoice.created_at.desc())).all()]
+    return {"summary": {"billed_kes": sum(x["amount_kes"] for x in invoices),
+        "paid_kes": sum(x["paid_kes"] for x in invoices),
+        "balance_kes": sum(x["balance_kes"] for x in invoices)},
+        "invoices": invoices}
+
+
+@router.get("/api/student/fee-account")
+def student_fee_account(db: Session = Depends(get_db),
+    student: models.User = Depends(require_roles("student"))):
+    invoices = [_fee_invoice_data(x, db) for x in db.scalars(
+        select(models.StudentFeeInvoice).where(models.StudentFeeInvoice.student_id == student.id)
+        .order_by(models.StudentFeeInvoice.created_at.desc())).all()]
+    return {"summary": {"billed_kes": sum(x["amount_kes"] for x in invoices),
+        "paid_kes": sum(x["paid_kes"] for x in invoices),
+        "balance_kes": sum(x["balance_kes"] for x in invoices)},
+        "invoices": invoices}
+
