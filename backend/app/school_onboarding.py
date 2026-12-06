@@ -56,6 +56,8 @@ def submit_school_application(data: SchoolApplicationIn, db: Session = Depends(g
     db.flush()
     db.add(models.SchoolAdminMembership(school_id=school.id, user_id=applicant.id,
         is_active=False, previous_role="teacher", assigned_by=applicant.id))
+    db.add(models.SchoolOnboardingApplication(school_id=school.id, applicant_id=applicant.id,
+        school_type=data.school_type.strip(), status="pending"))
     db.commit()
     return {"application_reference": f"EP-SCH-{school.id:06d}",
         "message": "Your application has been submitted for review. Your principal account will be activated after verification."}
@@ -68,9 +70,11 @@ def list_school_applications(credentials: HTTPAuthorizationCredentials | None = 
     result = []
     for school in schools:
         applicant = db.get(models.User, school.created_by)
+        application = db.scalar(select(models.SchoolOnboardingApplication).where(models.SchoolOnboardingApplication.school_id == school.id))
         result.append({"id": school.id, "name": school.name, "code": school.code,
-            "county": school.county, "applicant": applicant.full_name if applicant else "",
-            "email": applicant.email if applicant else ""})
+            "county": school.county, "school_type": application.school_type if application else "",
+            "applicant": applicant.full_name if applicant else "", "email": applicant.email if applicant else "",
+            "status": application.status if application else "pending"})
     return result
 
 @router.post("/api/admin/school-onboarding/applications/{school_id}/approve")
@@ -95,6 +99,12 @@ def approve_school_application(school_id: int,
         db.add(membership)
     membership.is_active = True
     membership.assigned_by = admin.id
+    application = db.scalar(select(models.SchoolOnboardingApplication).where(models.SchoolOnboardingApplication.school_id == school.id))
+    if application:
+        from datetime import datetime, timezone
+        application.status = "approved"
+        application.reviewed_by = admin.id
+        application.reviewed_at = datetime.now(timezone.utc)
     applicant.role = "school_admin"
     applicant.is_active = True
     school.is_active = True
