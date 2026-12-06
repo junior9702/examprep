@@ -287,16 +287,6 @@ def list_contracts(school_id: int, db: Session = Depends(get_db), user: models.U
     return [contract_json(x,db) for x in rows]
 
 
-@router.post("/api/admin/schools/{school_id}/contracts",status_code=201)
-def create_contract(school_id: int,data: ContractCreate,db: Session=Depends(get_db),user: models.User=Depends(current_user)):
-    school_access(school_id,user,db)
-    staff_id=int(db.execute(select(models.SchoolStaffProfile.id).where(
-        models.SchoolStaffProfile.school_id==school_id,
-        models.SchoolStaffProfile.id==int(data.__dict__.get("staff_profile_id",0) or 0))).scalar_one_or_none() or 0)
-    # staff_profile_id is supplied separately as a query parameter to keep the contract body focused.
-    raise HTTPException(422,"Use the staff_profile_id query parameter")
-
-
 @router.post("/api/admin/schools/{school_id}/staff/{staff_id}/contracts",status_code=201)
 def add_contract(school_id: int,staff_id: int,data: ContractCreate,db: Session=Depends(get_db),user: models.User=Depends(current_user)):
     school_access(school_id,user,db); staff_row(db,school_id,staff_id)
@@ -333,12 +323,6 @@ def list_disciplinary_cases(school_id: int,db: Session=Depends(get_db),user: mod
             "employee_response":x.employee_response,"hearing_date":x.hearing_date,"outcome":x.outcome,
             "action_taken":x.action_taken,"status":x.status,"created_at":x.created_at})
     return result
-
-
-@router.post("/api/admin/schools/{school_id}/disciplinary-cases",status_code=201)
-def create_disciplinary_case(school_id: int,data: DisciplinaryCreate,db: Session=Depends(get_db),user: models.User=Depends(current_user)):
-    school_access(school_id,user,db)
-    raise HTTPException(422,"Use the staff-specific disciplinary case endpoint")
 
 
 @router.post("/api/admin/schools/{school_id}/staff/{staff_id}/disciplinary-cases",status_code=201)
