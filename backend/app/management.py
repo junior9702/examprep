@@ -4466,6 +4466,12 @@ def _fee_invoice_data(invoice: models.StudentFeeInvoice, db: Session):
     return {
         "id": invoice.id, "school_id": invoice.school_id,
         "payment_reference": f"EPF-{invoice.school_id}-{invoice.id}",
+        "bank_accounts": [{"bank_name": a.bank_name, "account_name": a.account_name,
+            "account_number": a.account_number, "branch_name": a.branch_name,
+            "currency": a.currency, "payment_instructions": a.payment_instructions}
+            for a in db.scalars(select(models.SchoolBankAccount).where(
+                models.SchoolBankAccount.school_id == invoice.school_id,
+                models.SchoolBankAccount.is_active.is_(True)).order_by(models.SchoolBankAccount.bank_name)).all()],
         "school_name": school.name if school else "",
         "charge_id": invoice.charge_id, "description": charge.description if charge else "Fee",
         "academic_year": charge.academic_year if charge else "",
