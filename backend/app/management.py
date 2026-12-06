@@ -612,8 +612,13 @@ def assign_school_administrator(school_id: int, data: SchoolAdministratorAssignm
         membership.is_active = True
         membership.assigned_by = admin.id
     else:
+        previous_role = account.role
+        if account.role == "school_admin":
+            previous_role = db.scalar(select(models.SchoolAdminMembership.previous_role).where(
+                models.SchoolAdminMembership.user_id == account.id
+            ).order_by(models.SchoolAdminMembership.created_at).limit(1)) or "teacher"
         db.add(models.SchoolAdminMembership(school_id=school_id, user_id=account.id,
-            assigned_by=admin.id, is_active=True, previous_role=account.role))
+            assigned_by=admin.id, is_active=True, previous_role=previous_role))
     account.role = "school_admin"
     db.commit()
     return {"school_id": school_id, "user_id": account.id, "email": account.email,
@@ -651,7 +656,10 @@ def remove_school_administrator(school_id: int, user_id: int,
     if not other_active:
         account = db.get(models.User, user_id)
         if account and account.role == "school_admin":
-            account.role = membership.previous_role or "teacher"
+            restore_role = db.scalar(select(models.SchoolAdminMembership.previous_role).where(
+            models.SchoolAdminMembership.user_id == user_id
+        ).order_by(models.SchoolAdminMembership.created_at).limit(1)) or "teacher"
+        account.role = restore_role
     db.commit()
     return {"school_id": school_id, "user_id": user_id, "is_active": False}
 
