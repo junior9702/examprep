@@ -488,14 +488,49 @@ function interventionsWorkspace() {
 function kes(value) { return "KSh " + Number(value || 0).toLocaleString("en-KE"); }
 
 function feeAccountWorkspace() {
-  const accounts = user.role === "student" ? [{id:user.id,name:user.full_name,account:state.studentFeeAccount||{summary:{},invoices:[]}}] :
-    (state.parentStudents||[]).map(child=>({id:child.id,name:child.full_name,account:state.parentFeeAccounts?.[child.id]||{summary:{},invoices:[]}}));
+  const accounts = user.role === "student"
+    ? [{ id: user.id, name: user.full_name, account: state.studentFeeAccount || { summary: {}, invoices: [] } }]
+    : (state.parentStudents || []).map(child => ({
+        id: child.id, name: child.full_name,
+        account: state.parentFeeAccounts?.[child.id] || { summary: {}, invoices: [] }
+      }));
   if (!accounts.length) return '<div class="empty">No linked learner accounts are available.</div>';
-  return '<div class="section-heading"><div><h2>School fee accounts</h2><p>View invoices, payment history, receipts and outstanding balances. Amounts are shown in Kenyan shillings.</p></div></div>' +
-    accounts.map(account=>'<article class="panel"><h3>'+esc(account.name)+'</h3><div class="stats-grid">'+statCard("Billed",kes(account.account.summary?.billed_kes))+statCard("Paid",kes(account.account.summary?.paid_kes))+statCard("Outstanding",kes(account.account.summary?.balance_kes))+'</div>'+
-    ((account.account.invoices||[]).length?account.account.invoices.map(invoice=>'<div class="fee-invoice"><div class="panel-head"><div><b>'+esc(invoice.description)+'</b><small>'+esc(invoice.academic_year)+' · '+esc(invoice.term_name||"Fee")+' · Due '+esc(invoice.due_date)+'</small></div><span class="pill">'+esc(invoice.status)+'</span></div><div class="fee-amounts"><span>Charged <b>'+kes(invoice.amount_kes)+'</b></span><span>Paid <b>'+kes(invoice.paid_kes)+'</b></span><span>Balance <b>'+kes(invoice.balance_kes)+'</b></span></div>'+
-    ((invoice.balance_kes>0?'<form class="mpesa-stk-form" data-stk-invoice="'+invoice.id+'"><h4>Pay securely with M-Pesa</h4><label>M-Pesa phone number<input name="phone_number" required inputmode="tel" maxlength="16" value="'+esc(user.phone||"")+'" placeholder="0712345678"></label><p class="small-text muted">You will receive an STK prompt. Complete it on your phone; the invoice updates only after PayHero confirms payment.</p><button class="primary">Pay '+kes(invoice.balance_kes)+' via M-Pesa</button></form>':'')+
-    ((invoice.payments||[]).length?'<details><summary>Receipts and payment history</summary>'+invoice.payments.map(p=>'<div class="review-row"><div><b>'+esc(p.receipt_number)+' · '+kes(p.amount_kes)+'</b><small>'+esc(p.payment_method)+' · '+esc(p.received_at)+' · '+esc(p.transaction_reference||"No transaction reference")+'</small></div><button class="secondary" data-print-receipt="'+p.id+'" data-receipt-invoice="'+invoice.id+'">Print receipt</button></div>').join("")+'</details>':'<p class="muted small-text">No payments recorded yet.</p>')+'</div>').join(""):'<p class="muted">No fee invoices have been issued for this learner.</p>')+'</article>').join("");
+  const accountHtml = accounts.map(account => {
+    const invoices = account.account.invoices || [];
+    const invoiceHtml = invoices.map(invoice => {
+      let payForm = "";
+      if (invoice.balance_kes > 0) {
+        payForm = '<form class="mpesa-stk-form" data-stk-invoice="' + invoice.id + '">' +
+          '<h4>Pay securely with M-Pesa</h4>' +
+          '<label>M-Pesa phone number<input name="phone_number" required inputmode="tel" maxlength="16" value="' + esc(user.phone || "") + '" placeholder="0712345678"></label>' +
+          '<p class="small-text muted">You will receive an STK prompt. Complete it on your phone; the invoice updates only after PayHero confirms payment.</p>' +
+          '<button class="primary">Pay ' + kes(invoice.balance_kes) + ' via M-Pesa</button></form>';
+      }
+      const payments = invoice.payments || [];
+      const receiptHtml = payments.length
+        ? '<details><summary>Receipts and payment history</summary>' + payments.map(payment =>
+            '<div class="review-row"><div><b>' + esc(payment.receipt_number) + ' · ' + kes(payment.amount_kes) +
+            '</b><small>' + esc(payment.payment_method) + ' · ' + esc(payment.received_at) + ' · ' +
+            esc(payment.transaction_reference || "No transaction reference") + '</small></div>' +
+            '<button class="secondary" data-print-receipt="' + payment.id + '" data-receipt-invoice="' + invoice.id + '">Print receipt</button></div>'
+          ).join("") + '</details>'
+        : '<p class="muted small-text">No payments recorded yet.</p>';
+      return '<div class="fee-invoice"><div class="panel-head"><div><b>' + esc(invoice.description) +
+        '</b><small>' + esc(invoice.academic_year) + ' · ' + esc(invoice.term_name || "Fee") +
+        ' · Due ' + esc(invoice.due_date) + '</small></div><span class="pill">' + esc(invoice.status) +
+        '</span></div><div class="fee-amounts"><span>Charged <b>' + kes(invoice.amount_kes) +
+        '</b></span><span>Paid <b>' + kes(invoice.paid_kes) + '</b></span><span>Balance <b>' +
+        kes(invoice.balance_kes) + '</b></span></div>' + payForm + receiptHtml + '</div>';
+    }).join("");
+    return '<article class="panel"><h3>' + esc(account.name) + '</h3><div class="stats-grid">' +
+      statCard("Billed", kes(account.account.summary?.billed_kes)) +
+      statCard("Paid", kes(account.account.summary?.paid_kes)) +
+      statCard("Outstanding", kes(account.account.summary?.balance_kes)) + '</div>' +
+      (invoiceHtml || '<p class="muted">No fee invoices have been issued for this learner.</p>') + '</article>';
+  }).join("");
+  return '<div class="section-heading"><div><h2>School fee accounts</h2>' +
+    '<p>View invoices, payment history, receipts and outstanding balances. Amounts are shown in Kenyan shillings.</p>' +
+    '</div></div>' + accountHtml;
 }
 
 function schoolFinanceWorkspace() {
