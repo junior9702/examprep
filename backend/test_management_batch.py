@@ -1847,8 +1847,8 @@ with TestClient(app) as client:
     check(foreign_reconciliation.status_code == 403,
           "School administrator cannot view another school's bank reconciliation")
 
-    unmatched_csv = ("Transaction ID,Date,Description,Reference,Credit\\n"
-                     f"BANKTXN-TEST-002,{date.today().isoformat()},Unlabelled deposit,UNKNOWN-REFERENCE,500\\n")
+    unmatched_csv = ("Transaction ID,Date,Description,Reference,Credit\n"
+                     f"BANKTXN-TEST-002,{date.today().isoformat()},Unlabelled deposit,UNKNOWN-REFERENCE,500\n")
     unmatched_import = client.post(
         f"/api/admin/schools/{communication_school_id}/bank-accounts/{bank_account_id}/statement-imports",
         headers=school_admin_headers,
