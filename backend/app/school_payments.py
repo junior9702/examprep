@@ -63,7 +63,6 @@ def _channel_data(channel, db):
         "credential_configured": credential_configured,
         "is_active": channel.is_active,
         "ready": bool(channel.is_active and credential_configured),
-        "credential_env_name": secret_name,
         "updated_at": channel.updated_at,
     }
 
