@@ -784,6 +784,77 @@ def list_class_attendance(
     ]
 
 
+
+class AttendanceCorrection(BaseModel):
+    status: str = Field(pattern="^(present|absent|late|excused)$")
+    note: str = Field(default="", max_length=500)
+    reason: str = Field(min_length=5, max_length=500)
+
+
+def attendance_record_access(class_id, actor, db):
+    if not db.get(models.SchoolClass, class_id):
+        raise HTTPException(404, "Class not found")
+    if actor.role == "teacher" and not db.scalar(select(models.TeacherClassAssignment).where(
+        models.TeacherClassAssignment.class_id == class_id,
+        models.TeacherClassAssignment.teacher_id == actor.id
+    )):
+        raise HTTPException(403, "You are not assigned to this class")
+
+
+@router.patch("/api/classes/{class_id}/attendance/{record_id}/corrections")
+def correct_class_attendance(
+    class_id: int,
+    record_id: int,
+    data: AttendanceCorrection,
+    db: Session = Depends(get_db),
+    actor: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    attendance_record_access(class_id, actor, db)
+    record = db.get(models.AttendanceRecord, record_id)
+    if not record or record.class_id != class_id:
+        raise HTTPException(404, "Attendance record not found")
+    if record.status == data.status and record.note == data.note.strip():
+        raise HTTPException(409, "No attendance changes were made")
+    change = models.AttendanceRecordChange(
+        attendance_record_id=record.id,
+        old_status=record.status,
+        new_status=data.status,
+        old_note=record.note,
+        new_note=data.note.strip(),
+        reason=data.reason.strip(),
+        changed_by=actor.id
+    )
+    db.add(change)
+    record.status = data.status
+    record.note = data.note.strip()
+    db.commit()
+    db.refresh(change)
+    return {"id": record.id, "status": record.status, "note": record.note,
+            "correction_id": change.id, "changed_at": change.changed_at}
+
+
+@router.get("/api/classes/{class_id}/attendance/{record_id}/history")
+def class_attendance_history(
+    class_id: int,
+    record_id: int,
+    db: Session = Depends(get_db),
+    actor: models.User = Depends(require_roles("teacher", "administrator"))
+):
+    attendance_record_access(class_id, actor, db)
+    record = db.get(models.AttendanceRecord, record_id)
+    if not record or record.class_id != class_id:
+        raise HTTPException(404, "Attendance record not found")
+    rows = db.scalars(select(models.AttendanceRecordChange).where(
+        models.AttendanceRecordChange.attendance_record_id == record_id
+    ).order_by(models.AttendanceRecordChange.changed_at.desc())).all()
+    return [{
+        "id": row.id, "old_status": row.old_status, "new_status": row.new_status,
+        "old_note": row.old_note, "new_note": row.new_note, "reason": row.reason,
+        "changed_by": db.get(models.User, row.changed_by).full_name,
+        "changed_at": row.changed_at
+    } for row in rows]
+
+
 @router.get("/api/parent/students/{student_id}/attendance")
 def parent_student_attendance(
     student_id: int,
