@@ -55,7 +55,8 @@ def require_roles(*roles):
                 school_id = None
             # School administrators may only use school-scoped routes. Global
             # platform administration endpoints remain reserved for administrators.
-            if school_id is not None and request.url.path.startswith("/api/admin/schools/"):
+            if (school_id is not None and request.url.path.startswith("/api/admin/schools/")
+                    and "/administrators" not in request.url.path):
                 membership = db.scalar(select(models.SchoolAdminMembership).where(
                     models.SchoolAdminMembership.school_id == school_id,
                     models.SchoolAdminMembership.user_id == user.id,
