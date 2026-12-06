@@ -1643,5 +1643,42 @@ with TestClient(app) as client:
     student_cannot_approve = client.patch(f"/api/admin/intervention-plans/{intervention_id}/approve", headers=student_headers)
     check(student_cannot_approve.status_code == 403, "Learners cannot approve intervention plans")
 
+    # Each school has an isolated PayHero channel and a server-side credential reference.
+    payment_config_empty = client.get(
+        f"/api/admin/schools/{communication_school_id}/payment-channel", headers=admin_headers
+    )
+    check(payment_config_empty.status_code == 200 and payment_config_empty.json()["configured"] is False,
+          "School payment settings start unconfigured")
+    payment_config_saved = client.put(
+        f"/api/admin/schools/{communication_school_id}/payment-channel", headers=admin_headers,
+        json={"provider":"payhero","account_type":"paybill","account_number":"123456",
+              "account_reference":"STUDENT-ADM-NO","channel_id":987654,
+              "credential_key":"SCHOOL_TEST_PAYMENT","is_active":False}
+    )
+    check(payment_config_saved.status_code == 200
+          and payment_config_saved.json()["channel"]["channel_id"] == 987654
+          and payment_config_saved.json()["channel"]["credential_configured"] is False
+          and "auth" not in payment_config_saved.text.lower(),
+          "Administrator can save a school-specific channel without exposing API credentials")
+    payment_config_reload = client.get(
+        f"/api/admin/schools/{communication_school_id}/payment-channel", headers=admin_headers
+    )
+    check(payment_config_reload.status_code == 200
+          and payment_config_reload.json()["channel"]["account_number"] == "123456",
+          "School payment channel settings persist independently")
+    student_payment_config_denied = client.get(
+        f"/api/admin/schools/{communication_school_id}/payment-channel", headers=student_headers
+    )
+    check(student_payment_config_denied.status_code == 403,
+          "Learners cannot view administrator payment channel settings")
+    payment_enable_without_secret = client.put(
+        f"/api/admin/schools/{communication_school_id}/payment-channel", headers=admin_headers,
+        json={"provider":"payhero","account_type":"paybill","account_number":"123456",
+              "account_reference":"STUDENT-ADM-NO","channel_id":987654,
+              "credential_key":"SCHOOL_TEST_PAYMENT","is_active":True}
+    )
+    check(payment_enable_without_secret.status_code == 409,
+          "A school payment channel cannot be enabled until its server-side credential is installed")
+
     print("\\nALL MANAGEMENT API TESTS PASSED")
 temp_dir.cleanup()
