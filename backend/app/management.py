@@ -3966,3 +3966,217 @@ def student_profile_history(student_id: int, db: Session = Depends(get_db),
         "old_value": change.old_value, "new_value": change.new_value,
         "changed_by": actor.full_name, "changed_at": change.changed_at}
         for change, actor in rows]
+
+
+# Learner intervention and academic recovery management
+class InterventionPlanCreate(BaseModel):
+    class_id: int
+    student_id: int
+    subject: str = Field(default="", max_length=120)
+    focus_area: str = Field(min_length=2, max_length=180)
+    target_average: float | None = Field(default=None, ge=0, le=100)
+    goal: str = Field(min_length=5, max_length=5000)
+    support_strategy: str = Field(default="", max_length=8000)
+    review_date: date
+
+
+class InterventionActivityCreate(BaseModel):
+    title: str = Field(min_length=2, max_length=180)
+    instructions: str = Field(default="", max_length=5000)
+    due_date: date
+
+
+class InterventionActivityUpdate(BaseModel):
+    status: str
+    completion_note: str = Field(default="", max_length=2000)
+
+
+def _intervention_baseline(class_id, student_id, db):
+    records = db.scalars(select(models.TermReportCardRecord).join(
+        models.AcademicTerm, models.AcademicTerm.id == models.TermReportCardRecord.term_id
+    ).where(
+        models.TermReportCardRecord.class_id == class_id,
+        models.TermReportCardRecord.student_id == student_id,
+        models.TermReportCardRecord.status == "approved"
+    ).order_by(models.AcademicTerm.end_date.desc(), models.TermReportCardRecord.approved_at.desc())).all()
+    for record in records:
+        try:
+            snapshot = json.loads(record.snapshot_json or "{}")
+            value = (snapshot.get("summary") or {}).get("average_percentage")
+            if value is not None:
+                return float(value)
+            rows = [x.get("average_percentage") for x in snapshot.get("subjects", []) if x.get("average_percentage") is not None]
+            if rows:
+                return round(sum(float(x) for x in rows) / len(rows), 1)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _intervention_data(plan, db, include_draft=True):
+    student = db.get(models.User, plan.student_id)
+    cls = db.get(models.SchoolClass, plan.class_id)
+    activities = db.scalars(select(models.LearnerInterventionActivity).where(
+        models.LearnerInterventionActivity.plan_id == plan.id
+    ).order_by(models.LearnerInterventionActivity.due_date, models.LearnerInterventionActivity.id)).all()
+    latest = _intervention_baseline(plan.class_id, plan.student_id, db)
+    return {
+        "id": plan.id, "school_id": plan.school_id, "class_id": plan.class_id,
+        "class_name": cls.name if cls else "", "student_id": plan.student_id,
+        "student_name": student.full_name if student else "Learner",
+        "subject": plan.subject, "focus_area": plan.focus_area,
+        "baseline_average": plan.baseline_average, "target_average": plan.target_average,
+        "latest_approved_average": latest,
+        "change_from_baseline": round(latest - plan.baseline_average, 1) if latest is not None and plan.baseline_average is not None else None,
+        "goal": plan.goal, "support_strategy": plan.support_strategy,
+        "review_date": plan.review_date, "status": plan.status,
+        "created_at": plan.created_at, "approved_at": plan.approved_at,
+        "activities": [{"id": a.id, "title": a.title, "instructions": a.instructions,
+            "due_date": a.due_date, "status": a.status, "completion_note": a.completion_note,
+            "completed_at": a.completed_at} for a in activities]
+    }
+
+
+def _teacher_can_access_intervention_class(class_id, teacher, db):
+    if teacher.role == "administrator":
+        return True
+    return bool(db.scalar(select(models.TeacherClassAssignment.id).where(
+        models.TeacherClassAssignment.class_id == class_id,
+        models.TeacherClassAssignment.teacher_id == teacher.id
+    )))
+
+
+@router.post("/api/teacher/intervention-plans", status_code=201)
+def create_intervention_plan(data: InterventionPlanCreate, db: Session = Depends(get_db),
+    teacher: models.User = Depends(require_roles("teacher", "administrator"))):
+    cls = db.get(models.SchoolClass, data.class_id)
+    if not cls:
+        raise HTTPException(404, "Class not found")
+    if not _teacher_can_access_intervention_class(cls.id, teacher, db):
+        raise HTTPException(403, "You are not assigned to this class")
+    enrollment = db.scalar(select(models.SchoolEnrollment).where(
+        models.SchoolEnrollment.class_id == cls.id, models.SchoolEnrollment.student_id == data.student_id
+    ))
+    if not enrollment:
+        raise HTTPException(422, "Learner is not enrolled in this class")
+    student = db.get(models.User, data.student_id)
+    if not student or student.role != "student":
+        raise HTTPException(422, "Select a valid learner account")
+    if data.review_date < date.today():
+        raise HTTPException(422, "Review date cannot be in the past")
+    plan = models.LearnerInterventionPlan(
+        school_id=cls.school_id, class_id=cls.id, student_id=student.id,
+        subject=data.subject.strip(), focus_area=data.focus_area.strip(),
+        baseline_average=_intervention_baseline(cls.id, student.id, db),
+        target_average=data.target_average, goal=data.goal.strip(),
+        support_strategy=data.support_strategy.strip(), review_date=data.review_date,
+        status="draft", created_by=teacher.id
+    )
+    db.add(plan); db.commit(); db.refresh(plan)
+    return _intervention_data(plan, db)
+
+
+@router.get("/api/teacher/intervention-plans")
+def teacher_intervention_plans(db: Session = Depends(get_db),
+    teacher: models.User = Depends(require_roles("teacher", "administrator"))):
+    query = select(models.LearnerInterventionPlan)
+    if teacher.role == "teacher":
+        assigned = select(models.TeacherClassAssignment.class_id).where(
+            models.TeacherClassAssignment.teacher_id == teacher.id)
+        query = query.where(models.LearnerInterventionPlan.class_id.in_(assigned))
+    plans = db.scalars(query.order_by(models.LearnerInterventionPlan.created_at.desc())).all()
+    return [_intervention_data(x, db) for x in plans]
+
+
+@router.get("/api/admin/schools/{school_id}/intervention-plans")
+def admin_intervention_plans(school_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))):
+    if not db.get(models.School, school_id):
+        raise HTTPException(404, "School not found")
+    plans = db.scalars(select(models.LearnerInterventionPlan).where(
+        models.LearnerInterventionPlan.school_id == school_id
+    ).order_by(models.LearnerInterventionPlan.created_at.desc())).all()
+    return [_intervention_data(x, db) for x in plans]
+
+
+@router.patch("/api/admin/intervention-plans/{plan_id}/approve")
+def approve_intervention_plan(plan_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))):
+    plan = db.get(models.LearnerInterventionPlan, plan_id)
+    if not plan:
+        raise HTTPException(404, "Intervention plan not found")
+    if plan.status != "draft":
+        raise HTTPException(409, "Only draft intervention plans can be approved")
+    plan.status = "active"; plan.approved_by = admin.id; plan.approved_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"id": plan.id, "status": plan.status, "approved_at": plan.approved_at}
+
+
+@router.post("/api/teacher/intervention-plans/{plan_id}/activities", status_code=201)
+def create_intervention_activity(plan_id: int, data: InterventionActivityCreate,
+    db: Session = Depends(get_db), teacher: models.User = Depends(require_roles("teacher", "administrator"))):
+    plan = db.get(models.LearnerInterventionPlan, plan_id)
+    if not plan:
+        raise HTTPException(404, "Intervention plan not found")
+    if not _teacher_can_access_intervention_class(plan.class_id, teacher, db):
+        raise HTTPException(403, "You are not assigned to this class")
+    if plan.status not in {"draft", "active"}:
+        raise HTTPException(409, "Activities cannot be added to a closed plan")
+    if data.due_date < date.today():
+        raise HTTPException(422, "Activity due date cannot be in the past")
+    activity = models.LearnerInterventionActivity(plan_id=plan.id, title=data.title.strip(),
+        instructions=data.instructions.strip(), due_date=data.due_date, assigned_by=teacher.id)
+    db.add(activity); db.commit(); db.refresh(activity)
+    return {"id": activity.id, "plan_id": plan.id, "title": activity.title,
+        "instructions": activity.instructions, "due_date": activity.due_date, "status": activity.status}
+
+
+@router.patch("/api/intervention-activities/{activity_id}")
+def update_intervention_activity(activity_id: int, data: InterventionActivityUpdate,
+    db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    activity = db.get(models.LearnerInterventionActivity, activity_id)
+    if not activity:
+        raise HTTPException(404, "Activity not found")
+    plan = db.get(models.LearnerInterventionPlan, activity.plan_id)
+    if plan.status != "active":
+        raise HTTPException(409, "Only activities in an approved active plan can be updated")
+    if data.status not in {"pending", "completed"}:
+        raise HTTPException(422, "Activity status must be pending or completed")
+    if user.role == "student":
+        if user.id != plan.student_id:
+            raise HTTPException(403, "You can only update your own intervention activities")
+    elif user.role in {"teacher", "administrator"}:
+        if not _teacher_can_access_intervention_class(plan.class_id, user, db):
+            raise HTTPException(403, "You are not assigned to this class")
+    else:
+        raise HTTPException(403, "Insufficient permissions")
+    activity.status = data.status
+    activity.completion_note = data.completion_note.strip()
+    activity.completed_at = datetime.now(timezone.utc) if data.status == "completed" else None
+    db.commit()
+    return {"id": activity.id, "status": activity.status, "completed_at": activity.completed_at}
+
+
+@router.get("/api/student/intervention-plans")
+def student_intervention_plans(db: Session = Depends(get_db),
+    student: models.User = Depends(require_roles("student"))):
+    plans = db.scalars(select(models.LearnerInterventionPlan).where(
+        models.LearnerInterventionPlan.student_id == student.id,
+        models.LearnerInterventionPlan.status.in_(["active", "completed"])
+    ).order_by(models.LearnerInterventionPlan.created_at.desc())).all()
+    return [_intervention_data(x, db) for x in plans]
+
+
+@router.get("/api/parent/students/{student_id}/intervention-plans")
+def parent_intervention_plans(student_id: int, db: Session = Depends(get_db),
+    parent: models.User = Depends(require_roles("parent"))):
+    linked = db.scalar(select(models.ParentStudentLink).where(
+        models.ParentStudentLink.parent_id == parent.id,
+        models.ParentStudentLink.student_id == student_id))
+    if not linked:
+        raise HTTPException(404, "Linked learner not found")
+    plans = db.scalars(select(models.LearnerInterventionPlan).where(
+        models.LearnerInterventionPlan.student_id == student_id,
+        models.LearnerInterventionPlan.status.in_(["active", "completed"])
+    ).order_by(models.LearnerInterventionPlan.created_at.desc())).all()
+    return [_intervention_data(x, db) for x in plans]
