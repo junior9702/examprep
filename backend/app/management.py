@@ -2895,6 +2895,106 @@ def build_examination_analytics(class_rows, db, exam_id=None):
         "learners_needing_support":sorted(support,key=lambda x:(x["average_percentage"],x["student_name"].lower()))}
 
 
+def build_academic_progress_insights(school_id, class_rows, db):
+    """Use approved term snapshots to show longitudinal trends and support signals."""
+    class_ids = [row.id for row in class_rows]
+    years = {row.academic_year for row in class_rows}
+    if not class_ids or not years:
+        return {"term_trends": [], "class_term_trends": [], "learner_progress": [], "learners_needing_support": []}
+    terms = db.scalars(select(models.AcademicTerm).where(
+        models.AcademicTerm.school_id == school_id,
+        models.AcademicTerm.academic_year.in_(years)
+    ).order_by(models.AcademicTerm.academic_year, models.AcademicTerm.term_number)).all()
+    term_map = {item.id: item for item in terms}
+    if not term_map:
+        return {"term_trends": [], "class_term_trends": [], "learner_progress": [], "learners_needing_support": []}
+    records = db.scalars(select(models.TermReportCardRecord).where(
+        models.TermReportCardRecord.class_id.in_(class_ids),
+        models.TermReportCardRecord.term_id.in_(list(term_map)),
+        models.TermReportCardRecord.status == "approved"
+    )).all()
+    class_map = {item.id: item for item in class_rows}
+    term_buckets, class_buckets, learner_buckets = {}, {}, {}
+    for record in records:
+        term = term_map.get(record.term_id)
+        cls = class_map.get(record.class_id)
+        if not term or not cls:
+            continue
+        try:
+            snapshot = json.loads(record.snapshot_json or "{}")
+        except (TypeError, ValueError):
+            continue
+        summary = snapshot.get("summary") or {}
+        average = summary.get("average_percentage")
+        attendance = summary.get("attendance_percentage")
+        if average is None:
+            subject_rows = [x for x in snapshot.get("subjects", []) if x.get("average_percentage") is not None]
+            average = round(sum(x["average_percentage"] for x in subject_rows) / len(subject_rows), 1) if subject_rows else None
+        if average is None:
+            continue
+        key = term.id
+        term_bucket = term_buckets.setdefault(key, {"term": term, "scores": [], "attendance": [], "subjects": {}})
+        term_bucket["scores"].append(float(average))
+        if attendance is not None:
+            term_bucket["attendance"].append(float(attendance))
+        class_bucket = class_buckets.setdefault((term.id, cls.id), {"term": term, "class": cls, "scores": []})
+        class_bucket["scores"].append(float(average))
+        for subject in snapshot.get("subjects", []):
+            score = subject.get("average_percentage")
+            if score is None:
+                continue
+            bucket = term_bucket["subjects"].setdefault(subject.get("subject") or "Other", [])
+            bucket.append(float(score))
+        learner = learner_buckets.setdefault((record.student_id, cls.id), {"student_id": record.student_id, "class_id": cls.id, "class_name": cls.name, "terms": []})
+        learner["terms"].append({"term_id": term.id, "term": term.name, "academic_year": term.academic_year,
+            "term_number": term.term_number, "average_percentage": round(float(average), 1),
+            "attendance_percentage": round(float(attendance), 1) if attendance is not None else None})
+    term_trends = []
+    for term in terms:
+        bucket = term_buckets.get(term.id)
+        if not bucket:
+            continue
+        term_trends.append({"term_id": term.id, "term": term.name, "academic_year": term.academic_year,
+            "learners_reported": len(bucket["scores"]),
+            "average_percentage": round(sum(bucket["scores"]) / len(bucket["scores"]), 1),
+            "attendance_percentage": round(sum(bucket["attendance"]) / len(bucket["attendance"]), 1) if bucket["attendance"] else None,
+            "subjects": [{"subject": name, "average_percentage": round(sum(scores) / len(scores), 1), "learners_reported": len(scores)}
+                for name, scores in sorted(bucket["subjects"].items())]})
+    class_term_trends = [{"term_id": term.id, "term": term.name, "academic_year": term.academic_year,
+        "class_id": cls.id, "class_name": cls.name, "stream": cls.stream,
+        "learners_reported": len(bucket["scores"]),
+        "average_percentage": round(sum(bucket["scores"]) / len(bucket["scores"]), 1)}
+        for (term_id, class_id), bucket in class_buckets.items()
+        for term, cls in [(bucket["term"], bucket["class"])]]
+    learner_progress, support = [], []
+    for bucket in learner_buckets.values():
+        person = db.get(models.User, bucket["student_id"])
+        history = sorted(bucket["terms"], key=lambda x: (x["academic_year"], x["term_number"]))
+        previous = history[-2] if len(history) > 1 else None
+        latest = history[-1]
+        change = round(latest["average_percentage"] - previous["average_percentage"], 1) if previous else None
+        row = {"student_id": bucket["student_id"], "student_name": person.full_name if person else "Learner",
+            "class_id": bucket["class_id"], "class_name": bucket["class_name"], "terms": history,
+            "latest_average": latest["average_percentage"], "change_from_previous_term": change,
+            "latest_attendance": latest["attendance_percentage"]}
+        learner_progress.append(row)
+        reasons = []
+        if latest["average_percentage"] < 50:
+            reasons.append("Latest approved term average is below 50%")
+        if latest["attendance_percentage"] is not None and latest["attendance_percentage"] < 85:
+            reasons.append("Latest term attendance is below 85%")
+        if change is not None and change <= -10:
+            reasons.append("Average declined by at least 10 percentage points")
+        if reasons:
+            support.append({"student_id": row["student_id"], "student_name": row["student_name"],
+                "class_id": row["class_id"], "class_name": row["class_name"],
+                "latest_average": row["latest_average"], "latest_attendance": row["latest_attendance"],
+                "change_from_previous_term": change, "term": latest["term"], "reasons": reasons})
+    return {"term_trends": term_trends, "class_term_trends": class_term_trends,
+        "learner_progress": sorted(learner_progress, key=lambda x: (x["class_name"].lower(), x["student_name"].lower())),
+        "learners_needing_support": sorted(support, key=lambda x: (x["latest_average"], x["student_name"].lower()))}
+
+
 @router.get("/api/admin/schools/{school_id}/examination-analytics")
 def admin_school_examination_analytics(
     school_id:int, exam_id:int|None=None, db:Session=Depends(get_db),
@@ -2909,8 +3009,10 @@ def admin_school_examination_analytics(
         exam=db.get(models.SchoolExam,exam_id)
         if not exam or exam.status!="published" or exam.class_id not in {x.id for x in classes}:
             raise HTTPException(404,"Published examination not found in this school")
+    base = build_examination_analytics(classes, db, exam_id)
+    progress = build_academic_progress_insights(school_id, classes, db)
     return {"school":{"id":school.id,"name":school.name,"county":school.county},
-            **build_examination_analytics(classes,db,exam_id)}
+            **base, "academic_progress": progress}
 
 
 @router.get("/api/teacher/examination-analytics")
