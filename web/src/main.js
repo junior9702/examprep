@@ -10,6 +10,40 @@ let state = { stats: {}, assignments: [], materials: [], users: [], courses: [],
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
 
+function parseCsvRows(text) {
+  const rows = [];
+  let row = [], cell = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quoted) {
+      if (char === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (char === '"') quoted = false;
+      else cell += char;
+    } else if (char === '"') quoted = true;
+    else if (char === ",") { row.push(cell.trim()); cell = ""; }
+    else if (char === "\n" || char === "\r") {
+      if (char === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell.trim()); cell = "";
+      if (row.some(value => value !== "")) rows.push(row);
+      row = [];
+    } else cell += char;
+  }
+  if (quoted) throw new Error("CSV contains an unclosed quoted field.");
+  row.push(cell.trim());
+  if (row.some(value => value !== "")) rows.push(row);
+  if (rows.length < 2) throw new Error("CSV must include a header and at least one data row.");
+  const headers = rows.shift().map(value => value.toLowerCase().replace(/^\uFEFF/, ""));
+  return rows.map((values, index) => {
+    const record = {};
+    headers.forEach((header, i) => { record[header] = values[i] || ""; });
+    if (!record.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(record.email)) {
+      throw new Error("Invalid or missing email on CSV row " + (index + 2) + ".");
+    }
+    return record;
+  });
+}
+
+
 async function request(path, options = {}) {
   const headers = { Accept: "application/json", ...(options.headers || {}) };
   if (token) headers.Authorization = "Bearer " + token;
@@ -467,7 +501,7 @@ function render() {
       '<details class="panel"><summary>Configure grading scale</summary><p class="tiny muted">Ranges must cover 0–100 without gaps or overlaps.</p><form class="grading-scale-form" data-grading-school="' + school.id + '"><div class="question-option-grid">' + (state.gradingScales[school.id]?.length ? state.gradingScales[school.id].map(band => ({label:band.label,min:band.min_score,max:band.max_score})) : [{label:"E",min:0,max:49},{label:"D",min:50,max:59},{label:"C",min:60,max:69},{label:"B",min:70,max:79},{label:"A",min:80,max:100}]).map((band,i) => '<label>Grade ' + (i+1) + '<input name="label_' + i + '" value="' + band.label + '" maxlength="20" required></label><label>Minimum %<input name="min_' + i + '" type="number" min="0" max="100" value="' + band.min + '" required></label><label>Maximum %<input name="max_' + i + '" type="number" min="0" max="100" value="' + band.max + '" required></label>').join("") + '</div><button class="secondary">Save grading scale</button></form></details>' +
       '<form class="lesson-create-form" data-create-class="' + school.id + '"><h4>Create class / stream</h4><div class="question-option-grid"><label>Class name<input name="name" required placeholder="Form 1"></label><label>Level<input name="level" placeholder="Senior Secondary"></label><label>Stream<input name="stream" placeholder="East"></label><label>Academic year<input name="academic_year" required minlength="4" maxlength="12" value="' + new Date().getFullYear() + '"></label></div><button class="primary">Create class</button></form>' +
       ((state.schoolClasses[school.id] || []).map(cls => '<div class="review-row"><div><b>' + esc(cls.name) + (cls.stream ? ' · ' + esc(cls.stream) : '') + '</b><small>' + esc(cls.level) + ' · ' + esc(cls.academic_year) + ' · ' + esc(cls.students) + ' students · ' + esc(cls.teachers) + ' teachers</small></div><button class="secondary" data-open-attendance="' + cls.id + '">Take attendance</button></div>' +
-      '<div class="question-option-grid"><form class="school-enrol-form" data-class-id="' + cls.id + '"><label>Enrol student<select name="student_id" required><option value="">Select student</option>' + state.users.filter(u => u.role === "student").map(u => '<option value="' + u.id + '">' + esc(u.full_name) + ' · ' + esc(u.email) + '</option>').join('') + '</select></label><button class="secondary">Enrol student</button></form><form class="school-teacher-form" data-class-id="' + cls.id + '"><label>Assign teacher<select name="teacher_id" required><option value="">Select teacher</option>' + state.users.filter(u => u.role === "teacher").map(u => '<option value="' + u.id + '">' + esc(u.full_name) + '</option>').join('') + '</select></label><label>Subject<input name="subject" placeholder="Mathematics"></label><button class="secondary">Assign teacher</button></form></div>'
+      '<div class="question-option-grid"><form class="school-enrol-form" data-class-id="' + cls.id + '"><label>Enrol student<select name="student_id" required><option value="">Select student</option>' + state.users.filter(u => u.role === "student").map(u => '<option value="' + u.id + '">' + esc(u.full_name) + ' · ' + esc(u.email) + '</option>').join('') + '</select></label><button class="secondary">Enrol student</button></form><form class="school-teacher-form" data-class-id="' + cls.id + '"><label>Assign teacher<select name="teacher_id" required><option value="">Select teacher</option>' + state.users.filter(u => u.role === "teacher").map(u => '<option value="' + u.id + '">' + esc(u.full_name) + '</option>').join('') + '</select></label><label>Subject<input name="subject" placeholder="Mathematics"></label><button class="secondary">Assign teacher</button></form></div><details class="panel bulk-import-panel"><summary>Bulk import class roster (CSV)</summary><p class="tiny muted">Upload existing ExamPrep accounts only. Student CSV header: email. Teacher CSV headers: email,subject. Import skips duplicates, missing accounts and accounts with the wrong role.</p><div class="question-option-grid"><form class="bulk-roster-form" data-class-id="' + cls.id + '" data-roster-role="student"><label>Student CSV<input name="file" type="file" accept=".csv,text/csv" required></label><button class="secondary">Import students</button></form><form class="bulk-roster-form" data-class-id="' + cls.id + '" data-roster-role="teacher"><label>Teacher CSV<input name="file" type="file" accept=".csv,text/csv" required></label><button class="secondary">Import teachers</button></form></div><div class="tiny"><a download="examprep-students-template.csv" href="data:text/csv;charset=utf-8,email%0Astudent%40example.com">Student CSV template</a> · <a download="examprep-teachers-template.csv" href="data:text/csv;charset=utf-8,email%2Csubject%0Ateacher%40example.com%2CMathematics">Teacher CSV template</a></div></details>
       ).join('') || '<p class="muted small-text">Load this school’s classes to manage enrolments and teacher assignments.</p>') + '</article>').join('') || '<div class="empty">No schools registered yet. Register the first school above.</div>');
   }
   if (tab === "people" && state.contentReview) {
@@ -1215,6 +1249,27 @@ const studyTaskForm = document.querySelector("#study-task-form");
       state.schoolClasses[form.dataset.createClass] = await request("/api/admin/schools/" + form.dataset.createClass + "/classes");
       state.message = "Class created.";
       await refresh(); tab = "schools"; render();
+    } catch (error) { state.error = error.message; render(); }
+  }));
+
+  document.querySelectorAll(".bulk-roster-form").forEach(form => form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const file = new FormData(form).get("file");
+    if (!file || !file.size) { state.error = "Choose a CSV file first."; render(); return; }
+    const button = form.querySelector("button");
+    button.disabled = true; button.textContent = "Importing...";
+    try {
+      const parsed = parseCsvRows(await file.text());
+      const role = form.dataset.rosterRole;
+      const rows = parsed.map(item => ({ email: item.email, subject: role === "teacher" ? (item.subject || "") : "" }));
+      const result = await request("/api/admin/classes/" + form.dataset.classId + "/bulk-" + (role === "student" ? "students" : "teachers"), {
+        method: "POST", body: JSON.stringify({ rows })
+      });
+      state.message = roleName(role) + " import complete: " + result.imported + " imported, " + result.skipped + " skipped.";
+      const details = result.results.filter(item => item.status === "skipped").map(item => "Row " + item.row + " (" + item.email + "): " + item.reason);
+      if (details.length) state.message += " " + details.slice(0, 5).join(" · ");
+      state.schoolClasses[form.dataset.classId] = await request("/api/admin/schools/" + (state.schools.find(s => (state.schoolClasses[s.id] || []).some(c => c.id === Number(form.dataset.classId)))?.id || "") + "/classes").catch(() => state.schoolClasses[form.dataset.classId] || []);
+      await refresh(); tab = "schools";
     } catch (error) { state.error = error.message; render(); }
   }));
   document.querySelectorAll(".school-enrol-form").forEach(form => form.addEventListener("submit", async (event) => {
