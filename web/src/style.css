@@ -259,3 +259,10 @@
 .auth-back{margin:0 0 18px!important;padding:0!important}
 @media(max-width:850px){.public-hero{grid-template-columns:1fr;padding-top:35px;gap:10px}.public-hero-art{min-height:300px}.public-feature-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.public-bottom-cta{margin-left:5vw;margin-right:5vw}}
 @media(max-width:560px){.public-nav{padding:14px 18px}.public-nav-actions{gap:7px}.public-nav-actions button{padding:9px 11px;font-size:12px}.public-brand{font-size:14px}.public-brand .brand-mark{width:38px;height:38px}.public-hero{padding:36px 20px 48px}.public-hero h1{font-size:41px;letter-spacing:-1.8px}.public-hero-copy>p:not(.eyebrow){font-size:15px}.public-hero-actions{align-items:flex-start;flex-direction:column}.public-proof{gap:8px 12px}.public-hero-art{min-height:270px}.study-card{padding:19px}.orbit-one{width:310px;height:180px}.orbit-two{width:340px;height:220px}.public-features,.public-faq{padding:38px 20px}.public-feature-grid{grid-template-columns:1fr}.public-feature-grid article{padding:18px}.public-bottom-cta{margin:0 14px 32px;padding:24px;align-items:flex-start;flex-direction:column}.public-bottom-cta h2{font-size:22px}}
+
+
+.fee-invoice { border: 1px solid var(--border, #dce3ed); border-radius: 14px; padding: 16px; margin: 14px 0; background: var(--surface, #fff); }
+.fee-amounts { display: flex; flex-wrap: wrap; gap: 12px 24px; padding: 12px 0; color: var(--muted, #667085); }
+.fee-amounts b { display: block; color: var(--text, #172033); margin-top: 3px; }
+.fee-payment-form { border-top: 1px solid var(--border, #dce3ed); margin-top: 12px; padding-top: 12px; }
+.fee-payment-form h4 { margin: 4px 0 12px; }
