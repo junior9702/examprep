@@ -780,6 +780,39 @@ class SchoolBankAccount(Base):
     __table_args__ = (UniqueConstraint("school_id", "bank_name", "account_number"),)
 
 
+class BankWebhookEndpoint(Base):
+    __tablename__ = "bank_webhook_endpoints"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    bank_account_id: Mapped[int] = mapped_column(ForeignKey("school_bank_accounts.id"), unique=True, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
+
+
+class BankWebhookEvent(Base):
+    __tablename__ = "bank_webhook_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    bank_account_id: Mapped[int] = mapped_column(ForeignKey("school_bank_accounts.id"), index=True)
+    endpoint_id: Mapped[int] = mapped_column(ForeignKey("bank_webhook_endpoints.id"), index=True)
+    provider_transaction_id: Mapped[str] = mapped_column(String(120))
+    amount_kes: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="KES")
+    transaction_date: Mapped[str] = mapped_column(String(40), default="")
+    reference: Mapped[str] = mapped_column(String(160), default="")
+    narration: Mapped[str] = mapped_column(String(500), default="")
+    description: Mapped[str] = mapped_column(String(500), default="")
+    status: Mapped[str] = mapped_column(String(24), default="unmatched", index=True)
+    matched_invoice_id: Mapped[int | None] = mapped_column(ForeignKey("student_fee_invoices.id"), nullable=True, index=True)
+    student_payment_id: Mapped[int | None] = mapped_column(ForeignKey("student_fee_payments.id"), nullable=True)
+    review_note: Mapped[str] = mapped_column(String(500), default="")
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("bank_account_id", "provider_transaction_id"),)
+
+
 class SchoolPaymentChannel(Base):
     __tablename__ = "school_payment_channels"
     id: Mapped[int] = mapped_column(primary_key=True)
