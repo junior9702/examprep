@@ -1687,11 +1687,11 @@ with TestClient(app) as client:
     second_school_id = second_school.json()["id"]
     assigned_school_admin = client.post(
         f"/api/admin/schools/{communication_school_id}/administrators",
-        headers=admin_headers, json={"email":"student@example.com"})
+        headers=admin_headers, json={"email":"teacher@example.com"})
     check(assigned_school_admin.status_code == 201
           and assigned_school_admin.json()["role"] == "school_admin",
           "Platform administrator can assign an existing account to one school")
-    school_admin_headers = headers(student_token)
+    school_admin_headers = headers(teacher_token)
     own_school_list = client.get("/api/admin/schools", headers=school_admin_headers)
     check(own_school_list.status_code == 200
           and [row["id"] for row in own_school_list.json()] == [communication_school_id],
