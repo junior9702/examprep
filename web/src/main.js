@@ -5,7 +5,7 @@ const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
 let tab = "dashboard";
-let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, admissionsByClass: {}, schoolRegisterBySchool: {}, learnerProfile: null, attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], attendanceHistory: {}, classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], parentStudyPlan: null, studyPlan: null, teacherLiveSessions: [], studentLiveSessions: [], parentLiveSessions: [], timetable: [], timetableSubstitutions: [], calendarEvents: [], announcements: [], communicationThreads: [], selectedCommunicationThread: 0, communicationMessages: [], wellbeingCases: [], myWellbeingReports: [], cbcPortfolio: [], cbcParentPortfolios: {}, cbcOutcomesBySchool: {}, cbcOutcomes: [], cbcRoster: [], cbcAssessments: [], cbcClassId: 0, selectedWellbeingCase: 0, wellbeingDetail: null, quizResult: null, message: "", error: "" };
+let state = { stats: {}, assignments: [], materials: [], users: [], courses: [], submissions: [], assignmentFiles: [], selectedAssignment: 0, practiceCourses: [], practiceQuestions: [], selectedCourse: 0, learningCourse: 0, learningLessons: [], lessonProgress: [], contentReview: null, schools: [], schoolClasses: {}, admissionsByClass: {}, schoolRegisterBySchool: {}, learnerProfile: null, learnerDocuments: [], learnerProfileHistory: [], attendanceClasses: [], attendanceClassId: 0, attendanceRoster: [], attendanceRecords: [], attendanceHistory: {}, classReport: null, reportClassId: 0, reportCard: null, reportCardComment: '', adminReportCards: [], parentReportCards: [], gradingScales: {}, academicTerms: {}, classTerms: [], analyticsData: null, analyticsSchoolId: 0, analyticsClassId: 0, analyticsExamId: 0, termReport: null, selectedTermId: 0, termReportCards: [], adminTermReportCards: [], parentTermReportCards: [], isTermReportCard: false, examClassId: 0, schoolExams: [], selectedExamId: 0, examPapers: [], selectedExamPaperId: 0, examMarkSheet: [], examResults: null, studentExams: [], studentExamResult: null, parentExams: [], parentExamResult: null, attendanceDate: new Date().toISOString().slice(0,10), parentStudents: [], parentStudentId: 0, parentPerformance: null, parentAttendance: [], parentAssignments: [], parentStudyPlan: null, studyPlan: null, teacherLiveSessions: [], studentLiveSessions: [], parentLiveSessions: [], timetable: [], timetableSubstitutions: [], calendarEvents: [], announcements: [], communicationThreads: [], selectedCommunicationThread: 0, communicationMessages: [], wellbeingCases: [], myWellbeingReports: [], cbcPortfolio: [], cbcParentPortfolios: {}, cbcOutcomesBySchool: {}, cbcOutcomes: [], cbcRoster: [], cbcAssessments: [], cbcClassId: 0, selectedWellbeingCase: 0, wellbeingDetail: null, quizResult: null, message: "", error: "" };
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const roleName = (value) => String(value || "").replace(/^./, (c) => c.toUpperCase());
@@ -513,7 +513,10 @@ function render() {
         '<form id="learner-profile-form" data-student-id="' + p.student.id + '"><h4>Learner biodata</h4><div class="question-option-grid"><label>Date of birth<input name="date_of_birth" type="date" value="' + esc(v.date_of_birth || '') + '"></label><label>Gender<input name="gender" maxlength="24" value="' + esc(v.gender || '') + '"></label><label>National student number<input name="national_student_number" maxlength="60" value="' + esc(v.national_student_number || '') + '"></label><label>Birth certificate number<input name="birth_certificate_number" maxlength="60" value="' + esc(v.birth_certificate_number || '') + '"></label><label>County of origin<input name="county_of_origin" maxlength="100" value="' + esc(v.county_of_origin || '') + '"></label><label>Home address<input name="home_address" maxlength="300" value="' + esc(v.home_address || '') + '"></label><label>Emergency contact name<input name="emergency_contact_name" maxlength="160" value="' + esc(v.emergency_contact_name || '') + '"></label><label>Emergency contact phone<input name="emergency_contact_phone" maxlength="32" value="' + esc(v.emergency_contact_phone || '') + '"></label></div><label>Medical or learning-access notes<textarea name="medical_or_access_notes" maxlength="3000" rows="2">' + esc(v.medical_or_access_notes || '') + '</textarea></label><button class="primary">Save learner profile</button></form>' +
         '<h4>Previous schools</h4>' + ((p.previous_schools || []).map(x => '<div class="review-row"><div><b>' + esc(x.school_name) + '</b><small>' + esc(x.county) + ' · ' + esc(x.last_class) + ' · ' + esc(x.start_year || '') + '–' + esc(x.end_year || '') + '</small></div><button class="secondary" data-delete-previous-school="' + x.id + '" data-student-id="' + p.student.id + '">Remove</button></div>').join('') || '<p class="muted tiny">No previous schools recorded.</p>') +
         '<form id="previous-school-form" data-student-id="' + p.student.id + '"><div class="question-option-grid"><label>Previous school name<input name="school_name" required maxlength="200"></label><label>County<input name="county" maxlength="100"></label><label>Last class / grade<input name="last_class" maxlength="80"></label><label>Start year<input name="start_year" type="number" min="1950" max="2100"></label><label>End year<input name="end_year" type="number" min="1950" max="2100"></label></div><label>Reason for leaving<input name="leaving_reason" maxlength="300"></label><button class="secondary">Add previous school</button></form>' +
-        '<h4>Class transfer history</h4>' + ((p.class_history || []).map(x => '<div class="review-row"><div><b>' + esc(x.from_class) + ' → ' + esc(x.to_class) + '</b><small>' + esc(x.changed_at) + ' · ' + esc(x.reason) + '</small></div></div>').join('') || '<p class="muted tiny">No class transfers recorded.</p>') + '</article>';
+        '<h4>Class transfer history</h4>' + ((p.class_history || []).map(x => '<div class="review-row"><div><b>' + esc(x.from_class) + ' → ' + esc(x.to_class) + '</b><small>' + esc(x.changed_at) + ' · ' + esc(x.reason) + '</small></div></div>').join('') || '<p class="muted tiny">No class transfers recorded.</p>') +
+      '<h4>Learner documents</h4><p class="tiny muted">PDF and image records are stored privately. Only administrators can currently view and download them.</p><form id="learner-document-form" data-student-id="' + p.student.id + '"><div class="question-option-grid"><label>Document title<input name="title" required maxlength="180" placeholder="e.g. Birth certificate"></label><label>Document type<select name="document_type"><option value="birth_certificate">Birth certificate</option><option value="identity_document">Identity document</option><option value="previous_report">Previous report</option><option value="medical_record">Medical record</option><option value="transfer_letter">Transfer letter</option><option value="other">Other</option></select></label></div><label>PDF or image<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required></label><button class="secondary">Upload private document</button></form>' +
+      ((state.learnerDocuments || []).map(doc => '<div class="review-row"><div><b>' + esc(doc.title) + '</b><small>' + esc(doc.document_type.replaceAll('_',' ')) + ' · ' + esc(doc.original_name) + ' · ' + Math.round(doc.size_bytes / 1024) + ' KB · ' + esc(new Date(doc.created_at).toLocaleDateString()) + '</small></div><button class="secondary" data-student-document-download="' + doc.file_id + '">Secure download</button></div>').join('') || '<p class="muted tiny">No documents uploaded for this learner.</p>') +
+      '<h4>Profile change history</h4>' + ((state.learnerProfileHistory || []).map(change => '<div class="review-row"><div><b>' + esc(change.field_name.replaceAll('_',' ')) + '</b><small>' + esc(change.old_value || '—') + ' → ' + esc(change.new_value || '—') + ' · ' + esc(change.changed_by) + ' · ' + esc(new Date(change.changed_at).toLocaleString()) + '</small></div></div>').join('') || '<p class="muted tiny">No profile changes recorded yet.</p>') + '</article>';
     }
 
   if (tab === "people" && state.contentReview) {
@@ -644,7 +647,13 @@ async function bindActions() {
 
   document.querySelectorAll("[data-learner-profile]").forEach(button => button.addEventListener("click", async () => {
     try {
-      state.learnerProfile = await request("/api/admin/students/" + button.dataset.learnerProfile + "/profile");
+      const studentId = button.dataset.learnerProfile;
+      const [profile, documents, history] = await Promise.all([
+        request("/api/admin/students/" + studentId + "/profile"),
+        request("/api/admin/students/" + studentId + "/documents"),
+        request("/api/admin/students/" + studentId + "/profile-history")
+      ]);
+      Object.assign(state, { learnerProfile: profile, learnerDocuments: documents, learnerProfileHistory: history });
       render();
     } catch (error) { state.error = error.message; render(); }
   }));
@@ -658,10 +667,27 @@ async function bindActions() {
     const payload = Object.fromEntries(data.entries());
     if (!payload.date_of_birth) payload.date_of_birth = null;
     try {
-      state.learnerProfile = await request("/api/admin/students/" + learnerProfileForm.dataset.studentId + "/profile", {method:"PUT", body:JSON.stringify(payload)});
-      state.message = "Learner biodata saved."; render();
+      const studentId = learnerProfileForm.dataset.studentId;
+      state.learnerProfile = await request("/api/admin/students/" + studentId + "/profile", {method:"PUT", body:JSON.stringify(payload)});
+      state.learnerProfileHistory = await request("/api/admin/students/" + studentId + "/profile-history");
+      state.message = "Learner biodata saved and change history recorded."; render();
     } catch (error) { state.error = error.message; render(); }
   });
+  const learnerDocumentForm = document.querySelector("#learner-document-form");
+  if (learnerDocumentForm) learnerDocumentForm.addEventListener("submit", async event => {
+    event.preventDefault(); const data = new FormData(learnerDocumentForm), file = data.get("file");
+    const studentId = learnerDocumentForm.dataset.studentId;
+    try {
+      const uploaded = await uploadFile(file, "student_document");
+      await request("/api/admin/students/" + studentId + "/documents", {method:"POST", body:JSON.stringify({file_id:uploaded.id, title:data.get("title"), document_type:data.get("document_type")})});
+      state.learnerDocuments = await request("/api/admin/students/" + studentId + "/documents");
+      state.message = "Learner document uploaded to private storage."; render();
+    } catch (error) { state.error = error.message; render(); }
+  });
+  document.querySelectorAll("[data-student-document-download]").forEach(button => button.addEventListener("click", async () => {
+    try { const result = await request("/api/files/" + button.dataset.studentDocumentDownload + "/signed-url"); window.open(result.url, "_blank", "noopener"); }
+    catch (error) { state.error = error.message; render(); }
+  }));
   const previousSchoolForm = document.querySelector("#previous-school-form");
   if (previousSchoolForm) previousSchoolForm.addEventListener("submit", async event => {
     event.preventDefault(); const data = new FormData(previousSchoolForm);
