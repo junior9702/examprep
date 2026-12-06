@@ -31,19 +31,24 @@ function notice() {
   return "";
 }
 
-function authView() {
-  root.innerHTML = '<main class="auth-shell"><section class="auth-card"><div class="brand-mark">EP</div><p class="eyebrow">EXAMPREP KENYA</p><h1 id="auth-title">Welcome back</h1><p class="muted">Learn. Practise. Pass.</p>' +
-    '<form id="auth-form"><div id="register-fields" class="hidden"><label>Full name<input name="full_name" minlength="2" autocomplete="name"></label><label>Phone number (optional)<input name="phone" autocomplete="tel"></label></div>' +
-    '<label>Email address<input name="email" type="email" required autocomplete="email"></label><label>Password<input name="password" type="password" minlength="8" required autocomplete="current-password"></label>' +
-    '<button class="primary full" id="auth-submit">Sign in</button></form><p id="auth-error" class="form-error"></p><button class="link-button" id="toggle-auth">Create a student account</button><p class="tiny muted">Teacher and administrator accounts are assigned by an administrator.</p></section></main>';
-  let register = false;
-  document.querySelector("#toggle-auth").addEventListener("click", () => {
-    register = !register;
-    document.querySelector("#auth-title").textContent = register ? "Create your account" : "Welcome back";
-    document.querySelector("#register-fields").classList.toggle("hidden", !register);
-    document.querySelector("#auth-submit").textContent = register ? "Create account" : "Sign in";
-    document.querySelector("#toggle-auth").textContent = register ? "Already registered? Sign in" : "Create a student account";
-  });
+function authView(mode = "home") {
+  if (mode === "home") {
+    root.innerHTML = '<main class="public-home"><header class="public-nav"><a class="public-brand" href="#" aria-label="ExamPrep Kenya home"><span class="brand-mark">EP</span><span>ExamPrep <b>Kenya</b></span></a><div class="public-nav-actions"><button class="secondary" id="home-sign-in">Sign in</button><button class="primary" id="home-get-started">Get started</button></div></header>' +
+      '<section class="public-hero"><div class="public-hero-copy"><p class="eyebrow">YOUR LEARNING JOURNEY STARTS HERE</p><h1>Prepare with purpose.<br><span>Progress with confidence.</span></h1><p>One place to learn, practise exam questions, complete assignments and understand how you are improving.</p><div class="public-hero-actions"><button class="primary hero-cta" id="hero-get-started">Get started <span aria-hidden="true">→</span></button><button class="link-button" id="hero-sign-in">I already have an account</button></div><div class="public-proof"><span>✓ Learn at your pace</span><span>✓ Practise and review</span><span>✓ Track your progress</span></div></div><div class="public-hero-art" aria-hidden="true"><div class="study-card"><div class="study-card-top"><span>YOUR STUDY SPACE</span><span class="study-dot"></span></div><div class="study-card-title">Today’s progress</div><div class="study-progress"><span></span></div><div class="study-card-stats"><div><b>Learn</b><small>Explore lessons</small></div><div><b>Practise</b><small>Test your knowledge</small></div></div><div class="study-check">✓ Keep going — every session counts</div></div><div class="hero-orbit orbit-one"></div><div class="hero-orbit orbit-two"></div></div></section>' +
+      '<section class="public-features"><div class="public-section-heading"><p class="eyebrow">BUILT AROUND YOUR GOALS</p><h2>Everything you need to keep learning</h2><p>Simple tools to help you stay organised, build understanding and prepare for assessments.</p></div><div class="public-feature-grid"><article><span>01</span><h3>Structured lessons</h3><p>Follow published learning materials and continue from where you stopped.</p></article><article><span>02</span><h3>Practice exams</h3><p>Answer questions, submit your work and review your results.</p></article><article><span>03</span><h3>Assignments</h3><p>See your tasks, due dates, submissions and teacher feedback in one place.</p></article><article><span>04</span><h3>Progress insights</h3><p>Follow your learning activity and identify areas to improve.</p></article></div></section>' +
+      '<section class="public-faq"><div class="public-section-heading"><p class="eyebrow">QUICK ANSWERS</p><h2>Frequently asked questions</h2><p>Here are a few things to know before you begin.</p></div><div class="faq-list"><details><summary>Who can create an ExamPrep account?</summary><p>Students and parents can register. Teacher and administrator accounts are created or assigned by a school administrator.</p></details><details><summary>What can I do after signing in?</summary><p>Your dashboard gives you access to the tools available for your account, such as lessons, practice exams, assignments, reports or parent updates.</p></details><details><summary>Can I practise questions more than once?</summary><p>Yes. You can return to available practice exams and make another attempt to keep improving.</p></details><details><summary>How do parents follow a learner’s progress?</summary><p>Parents can view learners securely linked to their account by the school, including available learning and attendance updates.</p></details><details><summary>How do I get a teacher or administrator account?</summary><p>Contact your school administrator. Staff roles are assigned by an administrator rather than through public registration.</p></details></div></section>' +
+      '<section class="public-bottom-cta"><div><p class="eyebrow">TAKE THE NEXT STEP</p><h2>Ready to make your next study session count?</h2><p>Create your student account and start exploring ExamPrep.</p></div><button class="primary hero-cta" id="bottom-get-started">Get started <span aria-hidden="true">→</span></button></section><footer class="public-footer">© ' + new Date().getFullYear() + ' ExamPrep Kenya · Learn. Practise. Progress.</footer></main>';
+    ["#home-get-started", "#hero-get-started", "#bottom-get-started"].forEach(selector => document.querySelector(selector).addEventListener("click", () => authView("register")));
+    ["#home-sign-in", "#hero-sign-in"].forEach(selector => document.querySelector(selector).addEventListener("click", () => authView("login")));
+    return;
+  }
+  let register = mode === "register";
+  root.innerHTML = '<main class="auth-shell"><section class="auth-card"><button class="link-button auth-back" id="auth-back">← Back to home</button><div class="brand-mark">EP</div><p class="eyebrow">EXAMPREP KENYA</p><h1 id="auth-title">' + (register ? "Get started with ExamPrep" : "Welcome back") + '</h1><p class="muted">' + (register ? "Create your student account and start learning." : "Sign in to continue your learning journey.") + '</p>' +
+    '<form id="auth-form"><div id="register-fields" class="' + (register ? "" : "hidden") + '"><label>Full name<input name="full_name" minlength="2" autocomplete="name" ' + (register ? "required" : "") + '></label><label>Phone number (optional)<input name="phone" autocomplete="tel"></label></div>' +
+    '<label>Email address<input name="email" type="email" required autocomplete="email"></label><label>Password<input name="password" type="password" minlength="8" required autocomplete="' + (register ? "new-password" : "current-password") + '"></label>' +
+    '<button class="primary full" id="auth-submit">' + (register ? "Create my account" : "Sign in") + '</button></form><p id="auth-error" class="form-error"></p><button class="link-button" id="toggle-auth">' + (register ? "Already registered? Sign in" : "New to ExamPrep? Get started") + '</button><p class="tiny muted">Students and parents can register. Teacher and administrator accounts are assigned by a school administrator.</p></section></main>';
+  document.querySelector("#auth-back").addEventListener("click", () => authView("home"));
+  document.querySelector("#toggle-auth").addEventListener("click", () => authView(register ? "login" : "register"));
   document.querySelector("#auth-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -58,7 +63,7 @@ function authView() {
       await refresh();
     } catch (error) {
       document.querySelector("#auth-error").textContent = error.message;
-    } finally { button.disabled = false; button.textContent = register ? "Create account" : "Sign in"; }
+    } finally { button.disabled = false; button.textContent = register ? "Create my account" : "Sign in"; }
   });
 }
 
