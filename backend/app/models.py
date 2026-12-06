@@ -952,6 +952,89 @@ class StaffHRAuditEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
 
+
+class SchoolJobVacancy(Base):
+    __tablename__ = "school_job_vacancies"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    title: Mapped[str] = mapped_column(String(140))
+    department: Mapped[str] = mapped_column(String(100), default="")
+    employment_type: Mapped[str] = mapped_column(String(24), default="permanent")
+    description: Mapped[str] = mapped_column(Text, default="")
+    requirements: Mapped[str] = mapped_column(Text, default="")
+    closing_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="open", index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+class SchoolJobApplication(Base):
+    __tablename__ = "school_job_applications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    vacancy_id: Mapped[int] = mapped_column(ForeignKey("school_job_vacancies.id"), index=True)
+    applicant_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    phone: Mapped[str] = mapped_column(String(32), default="")
+    qualifications: Mapped[str] = mapped_column(Text, default="")
+    experience: Mapped[str] = mapped_column(Text, default="")
+    cover_letter: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(24), default="submitted", index=True)
+    decision_note: Mapped[str] = mapped_column(String(1200), default="")
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("vacancy_id", "applicant_user_id"),)
+
+
+class StaffOnboardingDocument(Base):
+    __tablename__ = "staff_onboarding_documents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    staff_profile_id: Mapped[int] = mapped_column(ForeignKey("school_staff_profiles.id"), index=True)
+    document_type: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    document_name: Mapped[str] = mapped_column(String(180), default="")
+    notes: Mapped[str] = mapped_column(String(1000), default="")
+    verified_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("staff_profile_id", "document_type"),)
+
+
+class StaffEmploymentContract(Base):
+    __tablename__ = "staff_employment_contracts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    staff_profile_id: Mapped[int] = mapped_column(ForeignKey("school_staff_profiles.id"), index=True)
+    contract_type: Mapped[str] = mapped_column(String(24), default="permanent")
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="draft", index=True)
+    terms_summary: Mapped[str] = mapped_column(Text, default="")
+    document_name: Mapped[str] = mapped_column(String(180), default="")
+    issued_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+class StaffDisciplinaryCase(Base):
+    __tablename__ = "staff_disciplinary_cases"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    staff_profile_id: Mapped[int] = mapped_column(ForeignKey("school_staff_profiles.id"), index=True)
+    incident_date: Mapped[date] = mapped_column(Date)
+    category: Mapped[str] = mapped_column(String(60))
+    severity: Mapped[str] = mapped_column(String(16), default="medium")
+    allegation: Mapped[str] = mapped_column(Text)
+    employee_response: Mapped[str] = mapped_column(Text, default="")
+    hearing_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    outcome: Mapped[str] = mapped_column(Text, default="")
+    action_taken: Mapped[str] = mapped_column(String(500), default="")
+    status: Mapped[str] = mapped_column(String(20), default="open", index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
 class StaffSalaryProfile(Base):
     __tablename__ = "staff_salary_profiles"
     id: Mapped[int] = mapped_column(primary_key=True)
