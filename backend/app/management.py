@@ -3991,14 +3991,17 @@ class InterventionActivityUpdate(BaseModel):
     completion_note: str = Field(default="", max_length=2000)
 
 
-def _intervention_baseline(class_id, student_id, db):
-    records = db.scalars(select(models.TermReportCardRecord).join(
+def _intervention_baseline(class_id, student_id, db, approved_after=None):
+    query = select(models.TermReportCardRecord).join(
         models.AcademicTerm, models.AcademicTerm.id == models.TermReportCardRecord.term_id
     ).where(
         models.TermReportCardRecord.class_id == class_id,
         models.TermReportCardRecord.student_id == student_id,
         models.TermReportCardRecord.status == "approved"
-    ).order_by(models.AcademicTerm.end_date.desc(), models.TermReportCardRecord.approved_at.desc())).all()
+    )
+    if approved_after is not None:
+        query = query.where(models.TermReportCardRecord.approved_at > approved_after)
+    records = db.scalars(query.order_by(models.AcademicTerm.end_date.desc(), models.TermReportCardRecord.approved_at.desc())).all()
     for record in records:
         try:
             snapshot = json.loads(record.snapshot_json or "{}")
@@ -4019,7 +4022,7 @@ def _intervention_data(plan, db, include_draft=True):
     activities = db.scalars(select(models.LearnerInterventionActivity).where(
         models.LearnerInterventionActivity.plan_id == plan.id
     ).order_by(models.LearnerInterventionActivity.due_date, models.LearnerInterventionActivity.id)).all()
-    latest = _intervention_baseline(plan.class_id, plan.student_id, db)
+    latest = _intervention_baseline(plan.class_id, plan.student_id, db, plan.created_at)
     return {
         "id": plan.id, "school_id": plan.school_id, "class_id": plan.class_id,
         "class_name": cls.name if cls else "", "student_id": plan.student_id,
