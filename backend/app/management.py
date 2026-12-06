@@ -773,6 +773,180 @@ def assign_teacher(
 
 
 
+class StudentAdmissionCreate(BaseModel):
+    student_id: int
+    admission_number: str = Field(min_length=1, max_length=40)
+    guardian_name: str = Field(default="", max_length=160)
+    guardian_phone: str = Field(default="", max_length=32)
+    admission_date: date | None = None
+    notes: str = Field(default="", max_length=2000)
+
+
+class StudentAdmissionStatusUpdate(BaseModel):
+    status: str = Field(pattern="^(active|withdrawn|graduated|transferred)$")
+
+
+class StudentClassTransferCreate(BaseModel):
+    target_class_id: int
+    reason: str = Field(min_length=5, max_length=500)
+
+
+def admission_record_data(record, student, class_id=None):
+    return {
+        "id": record.id,
+        "school_id": record.school_id,
+        "student_id": record.student_id,
+        "student_name": student.full_name,
+        "student_email": student.email,
+        "admission_number": record.admission_number,
+        "guardian_name": record.guardian_name,
+        "guardian_phone": record.guardian_phone,
+        "admission_date": record.admission_date,
+        "status": record.status,
+        "notes": record.notes,
+        "class_id": class_id,
+    }
+
+
+@router.get("/api/admin/classes/{class_id}/admissions")
+def class_admission_register(
+    class_id: int,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    school_class = db.get(models.SchoolClass, class_id)
+    if not school_class:
+        raise HTTPException(404, "Class not found")
+    rows = db.execute(
+        select(models.StudentAdmissionRecord, models.User, models.SchoolEnrollment)
+        .join(models.User, models.User.id == models.StudentAdmissionRecord.student_id)
+        .join(models.SchoolEnrollment, models.SchoolEnrollment.student_id == models.User.id)
+        .where(
+            models.StudentAdmissionRecord.school_id == school_class.school_id,
+            models.SchoolEnrollment.class_id == class_id
+        )
+        .order_by(models.User.full_name)
+    ).all()
+    return [admission_record_data(record, student, enrollment.class_id)
+            for record, student, enrollment in rows]
+
+
+@router.post("/api/admin/classes/{class_id}/admissions", status_code=201)
+def create_student_admission(
+    class_id: int,
+    data: StudentAdmissionCreate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    school_class = db.get(models.SchoolClass, class_id)
+    if not school_class:
+        raise HTTPException(404, "Class not found")
+    student = db.get(models.User, data.student_id)
+    if not student or student.role != "student" or not student.is_active:
+        raise HTTPException(404, "Active student not found")
+    enrollment = db.scalar(select(models.SchoolEnrollment).where(
+        models.SchoolEnrollment.class_id == class_id,
+        models.SchoolEnrollment.student_id == student.id
+    ))
+    if not enrollment:
+        raise HTTPException(409, "Enrol the student in this class before creating an admission record")
+    duplicate = db.scalar(select(models.StudentAdmissionRecord).where(
+        models.StudentAdmissionRecord.school_id == school_class.school_id,
+        (models.StudentAdmissionRecord.student_id == student.id) |
+        (func.lower(models.StudentAdmissionRecord.admission_number) == data.admission_number.strip().lower())
+    ))
+    if duplicate:
+        raise HTTPException(409, "Student already has an admission record or admission number is in use")
+    record = models.StudentAdmissionRecord(
+        school_id=school_class.school_id,
+        student_id=student.id,
+        admission_number=data.admission_number.strip(),
+        guardian_name=data.guardian_name.strip(),
+        guardian_phone=data.guardian_phone.strip(),
+        admission_date=data.admission_date or date.today(),
+        notes=data.notes.strip(),
+        created_by=admin.id
+    )
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    return admission_record_data(record, student, class_id)
+
+
+@router.patch("/api/admin/admissions/{record_id}/status")
+def update_admission_status(
+    record_id: int,
+    data: StudentAdmissionStatusUpdate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    record = db.get(models.StudentAdmissionRecord, record_id)
+    if not record:
+        raise HTTPException(404, "Admission record not found")
+    record.status = data.status
+    db.commit()
+    return {"id": record.id, "status": record.status}
+
+
+@router.post("/api/admin/admissions/{record_id}/transfers", status_code=201)
+def transfer_admitted_student(
+    record_id: int,
+    data: StudentClassTransferCreate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    record = db.get(models.StudentAdmissionRecord, record_id)
+    if not record:
+        raise HTTPException(404, "Admission record not found")
+    if record.status != "active":
+        raise HTTPException(409, "Only active students can be transferred")
+    source = db.scalar(select(models.SchoolEnrollment).join(
+        models.SchoolClass, models.SchoolClass.id == models.SchoolEnrollment.class_id
+    ).where(
+        models.SchoolEnrollment.student_id == record.student_id,
+        models.SchoolClass.school_id == record.school_id
+    ))
+    target = db.get(models.SchoolClass, data.target_class_id)
+    if not source or not target or target.school_id != record.school_id:
+        raise HTTPException(404, "Current enrolment or target class in this school not found")
+    if source.class_id == target.id:
+        raise HTTPException(409, "Student is already in the selected class")
+    previous_class_id = source.class_id
+    source.class_id = target.id
+    db.add(models.StudentClassTransfer(
+        admission_record_id=record.id,
+        from_class_id=previous_class_id,
+        to_class_id=target.id,
+        reason=data.reason.strip(),
+        changed_by=admin.id
+    ))
+    db.commit()
+    return {"admission_record_id": record.id, "from_class_id": previous_class_id,
+            "to_class_id": target.id, "status": "transferred"}
+
+
+@router.get("/api/admin/admissions/{record_id}/transfers")
+def student_transfer_history(
+    record_id: int,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    record = db.get(models.StudentAdmissionRecord, record_id)
+    if not record:
+        raise HTTPException(404, "Admission record not found")
+    transfers = db.scalars(select(models.StudentClassTransfer).where(
+        models.StudentClassTransfer.admission_record_id == record_id
+    ).order_by(models.StudentClassTransfer.changed_at.desc())).all()
+    return [{
+        "id": item.id,
+        "from_class_id": item.from_class_id,
+        "to_class_id": item.to_class_id,
+        "reason": item.reason,
+        "changed_by": item.changed_by,
+        "changed_at": item.changed_at
+    } for item in transfers]
+
+
 class AttendanceRecordCreate(BaseModel):
     student_id: int
     attendance_date: date
