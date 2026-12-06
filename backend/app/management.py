@@ -1081,8 +1081,13 @@ def bulk_update_school_student_profiles(
         if not profile:
             profile = models.StudentProfile(student_id=student_id, updated_by=admin.id)
             db.add(profile)
+            db.flush()
         for key, value in updates.items():
-            setattr(profile, key, value)
+            previous = getattr(profile, key)
+            if previous != value:
+                db.add(models.StudentProfileChange(student_id=student_id, field_name=key,
+                    old_value=str(previous or ""), new_value=value, changed_by=admin.id))
+                setattr(profile, key, value)
         profile.updated_by = admin.id
     db.commit()
     return {"updated": len(data.student_ids), "student_ids": data.student_ids}
@@ -1265,8 +1270,18 @@ def update_admin_student_profile(student_id: int, data: StudentProfileUpdate,
     if not profile:
         profile = models.StudentProfile(student_id=student_id, updated_by=admin.id)
         db.add(profile)
+        db.flush()
     for key, value in data.model_dump().items():
-        setattr(profile, key, value.strip() if isinstance(value, str) else value)
+        normalized = value.strip() if isinstance(value, str) else value
+        previous = getattr(profile, key)
+        if previous != normalized:
+            db.add(models.StudentProfileChange(
+                student_id=student_id, field_name=key,
+                old_value=previous.isoformat() if hasattr(previous, "isoformat") else str(previous or ""),
+                new_value=normalized.isoformat() if hasattr(normalized, "isoformat") else str(normalized or ""),
+                changed_by=admin.id
+            ))
+            setattr(profile, key, normalized)
     profile.updated_by = admin.id
     db.commit()
     return learner_profile_payload(db, student)
@@ -3795,3 +3810,57 @@ def teacher_class_competency_assessments(class_id: int, db: Session = Depends(ge
         models.CompetencyAssessment.class_id == class_id).order_by(
         models.CompetencyAssessment.assessed_on.desc()).limit(500)).all()
     return [competency_assessment_data(x, db) for x in rows]
+
+
+class StudentDocumentCreate(BaseModel):
+    file_id: int
+    title: str = Field(min_length=2, max_length=180)
+    document_type: str = Field(pattern="^(birth_certificate|identity_document|previous_report|medical_record|transfer_letter|other)$")
+
+
+@router.post("/api/admin/students/{student_id}/documents", status_code=201)
+def register_student_document(student_id: int, data: StudentDocumentCreate,
+    db: Session = Depends(get_db), admin: models.User = Depends(require_roles("administrator"))):
+    profile_access(db, student_id, admin)
+    asset = db.get(models.FileAsset, data.file_id)
+    if not asset or not asset.is_uploaded or asset.purpose != "student_document" or asset.uploader_id != admin.id:
+        raise HTTPException(404, "Uploaded learner document not found")
+    if db.scalar(select(models.StudentDocument).where(models.StudentDocument.file_id == asset.id)):
+        raise HTTPException(409, "This uploaded file is already linked to a learner record")
+    record = models.StudentDocument(student_id=student_id, file_id=asset.id,
+        title=data.title.strip(), document_type=data.document_type, uploaded_by=admin.id)
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    return {"id": record.id, "file_id": asset.id, "title": record.title,
+        "document_type": record.document_type, "original_name": asset.original_name,
+        "content_type": asset.content_type, "size_bytes": asset.size_bytes, "created_at": record.created_at}
+
+
+@router.get("/api/admin/students/{student_id}/documents")
+def list_student_documents(student_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))):
+    profile_access(db, student_id, admin)
+    rows = db.execute(select(models.StudentDocument, models.FileAsset)
+        .join(models.FileAsset, models.FileAsset.id == models.StudentDocument.file_id)
+        .where(models.StudentDocument.student_id == student_id)
+        .order_by(models.StudentDocument.created_at.desc())).all()
+    return [{"id": doc.id, "file_id": asset.id, "title": doc.title,
+        "document_type": doc.document_type, "original_name": asset.original_name,
+        "content_type": asset.content_type, "size_bytes": asset.size_bytes,
+        "created_at": doc.created_at} for doc, asset in rows]
+
+
+@router.get("/api/admin/students/{student_id}/profile-history")
+def student_profile_history(student_id: int, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))):
+    profile_access(db, student_id, admin)
+    rows = db.execute(select(models.StudentProfileChange, models.User)
+        .join(models.User, models.User.id == models.StudentProfileChange.changed_by)
+        .where(models.StudentProfileChange.student_id == student_id)
+        .order_by(models.StudentProfileChange.changed_at.desc())
+        .limit(200)).all()
+    return [{"id": change.id, "field_name": change.field_name,
+        "old_value": change.old_value, "new_value": change.new_value,
+        "changed_by": actor.full_name, "changed_at": change.changed_at}
+        for change, actor in rows]
