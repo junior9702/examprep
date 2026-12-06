@@ -763,6 +763,23 @@ class StudentFeePayment(Base):
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, index=True)
 
 
+class SchoolBankAccount(Base):
+    __tablename__ = "school_bank_accounts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    bank_name: Mapped[str] = mapped_column(String(100))
+    account_name: Mapped[str] = mapped_column(String(160))
+    account_number: Mapped[str] = mapped_column(String(80))
+    branch_name: Mapped[str] = mapped_column(String(100), default="")
+    currency: Mapped[str] = mapped_column(String(3), default="KES")
+    payment_instructions: Mapped[str] = mapped_column(String(500), default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
+    __table_args__ = (UniqueConstraint("school_id", "bank_name", "account_number"),)
+
+
 class SchoolPaymentChannel(Base):
     __tablename__ = "school_payment_channels"
     id: Mapped[int] = mapped_column(primary_key=True)
