@@ -227,6 +227,19 @@ class AttendanceRecord(Base):
     __table_args__ = (UniqueConstraint("class_id", "student_id", "attendance_date"),)
 
 
+class AttendanceRecordChange(Base):
+    __tablename__ = "attendance_record_changes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    attendance_record_id: Mapped[int] = mapped_column(ForeignKey("attendance_records.id"), index=True)
+    old_status: Mapped[str] = mapped_column(String(12))
+    new_status: Mapped[str] = mapped_column(String(12))
+    old_note: Mapped[str] = mapped_column(String(500), default="")
+    new_note: Mapped[str] = mapped_column(String(500), default="")
+    reason: Mapped[str] = mapped_column(String(500))
+    changed_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
 class SchoolGradingBand(Base):
     __tablename__ = "school_grading_bands"
     id: Mapped[int] = mapped_column(primary_key=True)
