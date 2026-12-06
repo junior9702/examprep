@@ -121,7 +121,9 @@ class DisciplinaryUpdate(BaseModel):
 
 @router.get("/api/schools/{school_id}/careers")
 def public_vacancies(school_id: int, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
-    school_access(school_id, user, db)
+    school = db.get(models.School, school_id)
+    if not school or not school.is_active:
+        raise HTTPException(404, "Active school not found")
     rows = db.scalars(select(models.SchoolJobVacancy).where(
         models.SchoolJobVacancy.school_id == school_id,
         models.SchoolJobVacancy.status == "open").order_by(models.SchoolJobVacancy.created_at.desc())).all()
