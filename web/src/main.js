@@ -1265,11 +1265,12 @@ const studyTaskForm = document.querySelector("#study-task-form");
       const result = await request("/api/admin/classes/" + form.dataset.classId + "/bulk-" + (role === "student" ? "students" : "teachers"), {
         method: "POST", body: JSON.stringify({ rows })
       });
-      state.message = roleName(role) + " import complete: " + result.imported + " imported, " + result.skipped + " skipped.";
+      const summary = roleName(role) + " import complete: " + result.imported + " imported, " + result.skipped + " skipped.";
       const details = result.results.filter(item => item.status === "skipped").map(item => "Row " + item.row + " (" + item.email + "): " + item.reason);
-      if (details.length) state.message += " " + details.slice(0, 5).join(" · ");
-      state.schoolClasses[form.dataset.classId] = await request("/api/admin/schools/" + (state.schools.find(s => (state.schoolClasses[s.id] || []).some(c => c.id === Number(form.dataset.classId)))?.id || "") + "/classes").catch(() => state.schoolClasses[form.dataset.classId] || []);
       await refresh(); tab = "schools";
+      const owningSchool = state.schools.find(school => (state.schoolClasses[school.id] || []).some(cls => cls.id === Number(form.dataset.classId)));
+      if (owningSchool) state.schoolClasses[owningSchool.id] = await request("/api/admin/schools/" + owningSchool.id + "/classes");
+      state.message = summary + (details.length ? " " + details.slice(0, 5).join(" · ") : "");
     } catch (error) { state.error = error.message; render(); }
   }));
   document.querySelectorAll(".school-enrol-form").forEach(form => form.addEventListener("submit", async (event) => {
