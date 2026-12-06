@@ -1002,6 +1002,11 @@ def school_student_register(
 
 
 
+class BulkStudentProfileUpdate(BaseModel):
+    student_ids: list[int] = Field(min_length=1, max_length=100)
+    updates: dict[str, str] = Field(min_length=1, max_length=8)
+
+
 @router.get("/api/admin/schools/{school_id}/students/export")
 def export_school_student_register(
     school_id: int, status: str | None = None,
@@ -1153,11 +1158,6 @@ class StudentProfileUpdate(BaseModel):
     medical_or_access_notes: str = Field(default="", max_length=3000)
     emergency_contact_name: str = Field(default="", max_length=160)
     emergency_contact_phone: str = Field(default="", max_length=32)
-
-
-class BulkStudentProfileUpdate(BaseModel):
-    student_ids: list[int] = Field(min_length=1, max_length=100)
-    updates: dict[str, str] = Field(min_length=1, max_length=8)
 
 
 class PreviousSchoolCreate(BaseModel):
