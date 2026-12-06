@@ -2,9 +2,9 @@ name: Backend API tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/supabase-file-storage, feature/web-and-mobile-learning-workflows, feature/student-practice-exam-centre]
   push:
-    branches: [main, feature/supabase-file-storage]
+    branches: [main, feature/supabase-file-storage, feature/web-and-mobile-learning-workflows, feature/student-practice-exam-centre]
 
 jobs:
   backend-tests:
@@ -27,6 +27,18 @@ jobs:
       - name: Run PayHero flow tests
         working-directory: backend
         run: python test_payhero_batch.py
+      - name: Run School HR tests
+        working-directory: backend
+        run: python test_school_hr.py
+      - name: Run School Payroll tests
+        working-directory: backend
+        run: python test_school_payroll.py
+      - name: Run School Employment Lifecycle tests
+        working-directory: backend
+        run: python test_school_employment.py
+      - name: Run Principal School Onboarding tests
+        working-directory: backend
+        run: python test_school_onboarding.py
       - name: Run Storage authorization tests
         working-directory: backend
         run: python test_storage_auth.py
