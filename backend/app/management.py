@@ -4465,6 +4465,7 @@ def _fee_invoice_data(invoice: models.StudentFeeInvoice, db: Session):
     status = "paid" if balance == 0 else ("overdue" if charge and charge.due_date < date.today() else ("partial" if paid else "unpaid"))
     return {
         "id": invoice.id, "school_id": invoice.school_id,
+        "payment_reference": f"EPF-{invoice.school_id}-{invoice.id}",
         "school_name": school.name if school else "",
         "charge_id": invoice.charge_id, "description": charge.description if charge else "Fee",
         "academic_year": charge.academic_year if charge else "",
