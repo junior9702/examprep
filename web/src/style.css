@@ -74,6 +74,13 @@
 }
 
 
+/* Audited attendance corrections */
+.attendance-entry { border-top: 1px solid var(--line, #e5e7eb); }
+.attendance-entry .attendance-row { border-top: 0; }
+.attendance-history { margin: 0 0 12px; padding: 12px 14px; border-radius: 10px; background: var(--surface-soft, #f8fafc); }
+.attendance-history p { margin: 8px 0 0; }
+.attendance-history small { color: var(--muted, #64748b); }
+
 /* Daily attendance register */
 .attendance-row {
   display: grid;
