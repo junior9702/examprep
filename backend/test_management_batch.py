@@ -1415,5 +1415,39 @@ with TestClient(app) as client:
     check(unrelated_parent_profile.status_code in (403,404),
           "Unlinked account cannot view a learner's academic profile")
 
+    # School-wide register export and safe bulk learner profile updates.
+    school_register_export = client.get(f"/api/admin/schools/{school_id}/students/export", headers=admin_headers)
+    check(school_register_export.status_code == 200
+          and any(row["student_id"] == second_student_user["id"] for row in school_register_export.json()["students"]),
+          "Administrator can export the school's admission register")
+    bulk_profile_update = client.post(
+        f"/api/admin/schools/{school_id}/students/bulk-profile-update",
+        headers=admin_headers,
+        json={"student_ids":[second_student_user["id"]],
+              "updates":{"county_of_origin":"Migori","emergency_contact_name":"Bulk Guardian"}}
+    )
+    check(bulk_profile_update.status_code == 200 and bulk_profile_update.json()["updated"] == 1,
+          "Administrator can bulk update selected learner profile fields")
+    refreshed_bulk_profile = client.get(
+        f"/api/admin/students/{second_student_user['id']}/profile", headers=admin_headers
+    )
+    check(refreshed_bulk_profile.status_code == 200
+          and refreshed_bulk_profile.json()["profile"]["county_of_origin"] == "Migori",
+          "Bulk profile changes persist on the learner's profile")
+    student_bulk_profile_denied = client.post(
+        f"/api/admin/schools/{school_id}/students/bulk-profile-update",
+        headers=student_headers,
+        json={"student_ids":[second_student_user["id"]],"updates":{"county_of_origin":"Nairobi"}}
+    )
+    check(student_bulk_profile_denied.status_code == 403,
+          "Students cannot perform administrative bulk profile updates")
+    cross_school_bulk = client.post(
+        f"/api/admin/schools/{school_id}/students/bulk-profile-update",
+        headers=admin_headers,
+        json={"student_ids":[99999999],"updates":{"county_of_origin":"Nairobi"}}
+    )
+    check(cross_school_bulk.status_code == 422,
+          "Bulk profile updates reject learners outside the selected school")
+
     print("\\nALL MANAGEMENT API TESTS PASSED")
 temp_dir.cleanup()
