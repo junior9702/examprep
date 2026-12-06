@@ -613,7 +613,7 @@ def assign_school_administrator(school_id: int, data: SchoolAdministratorAssignm
         membership.assigned_by = admin.id
     else:
         db.add(models.SchoolAdminMembership(school_id=school_id, user_id=account.id,
-            assigned_by=admin.id, is_active=True))
+            assigned_by=admin.id, is_active=True, previous_role=account.role))
     account.role = "school_admin"
     db.commit()
     return {"school_id": school_id, "user_id": account.id, "email": account.email,
@@ -651,7 +651,7 @@ def remove_school_administrator(school_id: int, user_id: int,
     if not other_active:
         account = db.get(models.User, user_id)
         if account and account.role == "school_admin":
-            account.role = "teacher"
+            account.role = membership.previous_role or "teacher"
     db.commit()
     return {"school_id": school_id, "user_id": user_id, "is_active": False}
 
