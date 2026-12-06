@@ -704,3 +704,16 @@ class LearnerInterventionActivity(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completion_note: Mapped[str] = mapped_column(String(2000), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+class LearnerInterventionReview(Base):
+    __tablename__ = "learner_intervention_reviews"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("learner_intervention_plans.id"), index=True)
+    meeting_date: Mapped[date] = mapped_column(Date, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="scheduled", index=True)
+    outcome: Mapped[str] = mapped_column(String(24), default="")
+    progress_summary: Mapped[str] = mapped_column(Text, default="")
+    agreed_actions: Mapped[str] = mapped_column(Text, default="")
+    next_review_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    reviewed_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
