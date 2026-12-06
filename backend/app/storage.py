@@ -103,8 +103,13 @@ def _validate_context(
             raise HTTPException(400, "Assignment attachments cannot be linked to a course")
         if user.role == "teacher" and assignment.teacher_id != user.id:
             raise HTTPException(403, "You can only attach files to your own assignments")
+    elif purpose == "student_document":
+        if user.role != "administrator":
+            raise HTTPException(403, "Only administrators can upload learner records")
+        if course_id is not None or assignment_id is not None:
+            raise HTTPException(400, "Learner documents cannot be linked to courses or assignments")
     else:
-        raise HTTPException(400, "purpose must be study_material or assignment_attachment")
+        raise HTTPException(400, "purpose must be study_material, assignment_attachment or student_document")
 
 
 def _can_access(item: models.FileAsset, user: models.User, db: Session) -> bool:
