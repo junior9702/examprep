@@ -1267,6 +1267,13 @@ with TestClient(app) as client:
             models.SchoolFeePaymentAttempt.invoice_id == fee_invoice_id))
         stk_external_reference = stk_attempt.external_reference
     callback_url = "/api/payments/payhero/school-callback/" + os.environ["PAYHERO_CALLBACK_TOKEN"]
+    invalid_token_callback = client.post(
+        "/api/payments/payhero/school-callback/not-the-secret", json={"status":True,"response":{}})
+    wrong_checkout_callback = client.post(callback_url, json={"status":True,"response":{
+        "Amount":3500,"CheckoutRequestID":"ws_CO_WRONG",
+        "ExternalReference":stk_external_reference,"ResultCode":0,"Status":"Success"}})
+    check(invalid_token_callback.status_code == 404 and wrong_checkout_callback.status_code == 409,
+          "PayHero callback rejects an invalid URL token and mismatched checkout request")
     success_callback = {"status":True,"response":{
         "Amount":3500,"CheckoutRequestID":"ws_CO_TEST_FEE_001",
         "ExternalReference":stk_external_reference,"MerchantRequestID":"merchant-test",
