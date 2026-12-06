@@ -327,3 +327,7 @@ app.include_router(wellbeing_router)
 
 from .study_planner import router as study_planner_router
 app.include_router(study_planner_router)
+
+
+from .school_payments import router as school_payments_router
+app.include_router(school_payments_router)
