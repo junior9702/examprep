@@ -355,3 +355,6 @@ app.include_router(school_payroll_router)
 
 from .school_employment import router as school_employment_router
 app.include_router(school_employment_router)
+
+from .school_onboarding import router as school_onboarding_router
+app.include_router(school_onboarding_router)
