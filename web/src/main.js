@@ -166,7 +166,7 @@ function shell(content) {
     nav.map(([id,label]) => '<button class="nav-item ' + (tab === id ? "active" : "") + '" data-tab="' + id + '">' + label + '</button>').join("") +
     '</nav><div class="sidebar-bottom"><div class="user-mini"><div class="avatar">' + esc((user.full_name || "U").slice(0,1).toUpperCase()) + '</div><div><b>' + esc(user.full_name) + '</b><small>' + esc(roleName(user.role)) + '</small></div></div><button class="nav-item" id="logout">Sign out</button></div></aside>' +
     '<main class="main-area"><header class="topbar"><div><p class="eyebrow">EXAMPREP KENYA</p><h1>' + esc(tabTitle()) + '</h1></div><div class="top-user">' + esc(roleName(user.role)) + ' account</div></header><section class="content">' + notice() + content + '</section></main></div>';
-  document.querySelectorAll("[data-tab]").forEach((button) => button.addEventListener("click", async () => { tab=button.dataset.tab; if(tab==="interventions"){try{if(user.role==="teacher")state.interventionPlans=await request("/api/teacher/intervention-plans");else if(user.role==="student")state.studentInterventionPlans=await request("/api/student/intervention-plans");}catch(error){state.error=error.message;}} render(); }));
+  document.querySelectorAll("[data-tab]").forEach((button) => button.addEventListener("click", async () => { tab=button.dataset.tab; if(tab==="interventions"){try{if(user.role==="teacher")state.interventionPlans=await request("/api/teacher/intervention-plans");else if(user.role==="student")state.studentInterventionPlans=await request("/api/student/intervention-plans");else if(user.role==="parent"&&state.parentStudentId)state.parentInterventionPlans=await request("/api/parent/students/"+state.parentStudentId+"/intervention-plans");}catch(error){state.error=error.message;}} render(); }));
   document.querySelector("#logout").addEventListener("click", () => { token=""; user=null; localStorage.removeItem("examprep_token"); localStorage.removeItem("examprep_user"); authView(); });
 }
 
@@ -847,7 +847,7 @@ async function bindActions() {
   document.querySelectorAll("[data-parent-student]").forEach(button => button.addEventListener("click", async () => {
     try {
       state.parentStudentId = Number(button.dataset.parentStudent);
-      const [performance, attendance, reportCards, termReportCards, parentExams, parentAssignments, parentLiveSessions, parentStudyPlan] = await Promise.all([
+      const [performance, attendance, reportCards, termReportCards, parentExams, parentAssignments, parentLiveSessions, parentStudyPlan, parentInterventionPlans] = await Promise.all([
         request("/api/parent/students/" + state.parentStudentId + "/performance"),
         request("/api/parent/students/" + state.parentStudentId + "/attendance"),
         request("/api/parent/students/" + state.parentStudentId + "/report-cards"),
@@ -855,9 +855,9 @@ async function bindActions() {
         request("/api/parent/students/" + state.parentStudentId + "/exams"),
         request("/api/parent/students/" + state.parentStudentId + "/assignments"),
         request("/api/parent/students/" + state.parentStudentId + "/live-sessions"),
-        request("/api/parent/students/" + state.parentStudentId + "/study-plan")
+        request("/api/parent/students/" + state.parentStudentId + "/study-plan"), request("/api/parent/students/" + state.parentStudentId + "/intervention-plans")
       ]);
-      state.parentPerformance = performance; state.parentAttendance = attendance; state.parentReportCards = reportCards; state.parentTermReportCards = termReportCards; state.parentExams = parentExams; state.parentAssignments=parentAssignments; state.parentLiveSessions=parentLiveSessions; state.parentStudyPlan=parentStudyPlan; state.parentExamResult = null;
+      state.parentPerformance = performance; state.parentAttendance = attendance; state.parentReportCards = reportCards; state.parentTermReportCards = termReportCards; state.parentExams = parentExams; state.parentAssignments=parentAssignments; state.parentLiveSessions=parentLiveSessions; state.parentStudyPlan=parentStudyPlan; state.parentInterventionPlans=parentInterventionPlans; state.parentExamResult = null;
       tab = "parent"; render();
     } catch (error) { state.error = error.message; render(); }
   }));
