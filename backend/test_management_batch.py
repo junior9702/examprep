@@ -1240,7 +1240,7 @@ with TestClient(app) as client:
           "Duplicate payment transaction references are rejected")
 
     # PayHero STK initiation and callback reconciliation use mocked provider responses.
-    os.environ["PAYHERO_SCHOOL_TEST_PAYMENT_AUTH"] = "Basic mocked-payhero-credential"
+    os.environ["PAYHERO_SCHOOL_STK_TEST_PAYMENT_AUTH"] = "Basic mocked-payhero-credential"
     os.environ["PAYHERO_CALLBACK_TOKEN"] = "test-callback-token-that-is-long-enough-123456"
     os.environ["PAYHERO_SCHOOL_CALLBACK_URL"] = "https://examprep.example.com"
     enable_test_channel = client.put(
@@ -1248,7 +1248,7 @@ with TestClient(app) as client:
         headers=admin_headers,
         json={"provider":"payhero","account_type":"paybill","account_number":"123456",
               "account_reference":"STUDENT-ADM-NO","channel_id":987654,
-              "credential_key":"SCHOOL_TEST_PAYMENT","is_active":True})
+              "credential_key":"SCHOOL_STK_TEST_PAYMENT","is_active":True})
     check(enable_test_channel.status_code == 200 and enable_test_channel.json()["channel"]["ready"],
           "School M-Pesa channel becomes ready only with its server-side credential")
     with patch("app.school_fee_payments.httpx.post") as mocked_payhero:
