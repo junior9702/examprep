@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -214,23 +214,54 @@ async def create_upload(
     endpoint = f"{base}/storage/v1/object/upload/sign/{quote(bucket, safe='')}/{encoded_path}"
     try:
         async with httpx.AsyncClient(timeout=20) as client:
-            response = await client.post(endpoint, headers=_headers(key))
+            # Match Supabase Storage's REST client request shape.
+            response = await client.post(endpoint, json={}, headers=_headers(key))
         if response.status_code not in {200, 201}:
-            raise HTTPException(502, "Supabase could not create a secure upload link")
-        payload = response.json()
+            try:
+                error_payload = response.json()
+            except ValueError:
+                error_payload = {}
+            reason = ""
+            if isinstance(error_payload, dict):
+                reason = str(
+                    error_payload.get("message")
+                    or error_payload.get("error_description")
+                    or error_payload.get("error")
+                    or ""
+                ).strip()
+            detail = f"Supabase rejected the upload-link request (HTTP {response.status_code})"
+            if reason:
+                detail += f": {reason[:240]}"
+            raise HTTPException(502, detail)
+
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
+
+        # The Storage REST API returns a URL with the token in its query string.
+        # Some compatible responses return signedURL/signedUrl and token separately.
+        raw_url = payload.get("url") or payload.get("signedURL") or payload.get("signedUrl")
         token = payload.get("token")
-        signed_url = payload.get("signedURL") or payload.get("signedUrl")
-        if signed_url:
-            if signed_url.startswith("/storage/v1/"):
-                upload_url = base + signed_url
-            elif signed_url.startswith("/"):
-                upload_url = base + "/storage/v1" + signed_url
+        if raw_url:
+            raw_url = str(raw_url)
+            parsed_url = urlparse(raw_url)
+            if not token:
+                token = (parse_qs(parsed_url.query).get("token") or [None])[0]
+            if parsed_url.scheme and parsed_url.netloc:
+                upload_url = raw_url
+            elif raw_url.startswith("/storage/v1/"):
+                upload_url = base + raw_url
+            elif raw_url.startswith("/"):
+                upload_url = base + "/storage/v1" + raw_url
             else:
-                upload_url = signed_url
+                upload_url = base + "/storage/v1/" + raw_url.lstrip("/")
         elif token:
             upload_url = endpoint + "?token=" + quote(str(token), safe="")
         else:
-            raise HTTPException(502, "Supabase did not return a signed upload token")
+            raise HTTPException(502, "Supabase did not return a signed upload URL or token")
     except httpx.HTTPError:
         raise HTTPException(502, "Could not connect to Supabase Storage")
 
