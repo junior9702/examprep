@@ -9,7 +9,7 @@ from . import models
 
 
 def _kenyan_e164(phone: str | None) -> str:
-    digits = re.sub(r"\\D", "", phone or "")
+    digits = re.sub(r"\D", "", phone or "")
     if digits.startswith("0") and len(digits) == 10:
         digits = "254" + digits[1:]
     elif digits.startswith("7") or digits.startswith("1"):
@@ -22,14 +22,14 @@ def _kenyan_e164(phone: str | None) -> str:
 def _email_content(event: str, principal: str, school: models.School, reference: str):
     if event == "application_received":
         subject = f"We received {school.name}'s ExamPrep school application"
-        body = (f"Hello {principal},\\n\\nWe have received your registration application for {school.name}. "
+        body = (f"Hello {principal},\n\nWe have received your registration application for {school.name}. "
                 f"Your application reference is {reference}. Its current status is PENDING REVIEW. "
-                "We will notify you again when the review is complete. Please keep this reference for your records.\\n\\nExamPrep Kenya")
+                "We will notify you again when the review is complete. Please keep this reference for your records.\n\nExamPrep Kenya")
     else:
         subject = f"{school.name} is approved on ExamPrep Kenya"
-        body = (f"Congratulations {principal},\\n\\nYour school, {school.name}, has been approved on ExamPrep Kenya. "
+        body = (f"Congratulations {principal},\n\nYour school, {school.name}, has been approved on ExamPrep Kenya. "
                 f"Your school code is {school.code}. You can now sign in using the email address used during registration. "
-                f"Open {settings.public_app_url.rstrip('/')} and choose the school administrator/principal sign-in.\\n\\nExamPrep Kenya")
+                f"Open {settings.public_app_url.rstrip('/')} and choose the school administrator/principal sign-in.\n\nExamPrep Kenya")
     return subject, body
 
 
