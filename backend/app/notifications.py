@@ -34,8 +34,8 @@ def _email_content(event: str, principal: str, school: models.School, reference:
 
 
 def _send_email(recipient: str, subject: str, body: str) -> str:
-    if not settings.resend_api_key:
-        raise RuntimeError("Email provider is not configured (RESEND_API_KEY missing)")
+    if not settings.resend_api_key or not settings.notification_from_email:
+        raise RuntimeError("Email provider is not configured (RESEND_API_KEY and NOTIFICATION_FROM_EMAIL are required)")
     response = httpx.post("https://api.resend.com/emails",
         headers={"Authorization": f"Bearer {settings.resend_api_key}", "Content-Type": "application/json"},
         json={"from": settings.notification_from_email, "to": [recipient], "subject": subject, "text": body}, timeout=15.0)
