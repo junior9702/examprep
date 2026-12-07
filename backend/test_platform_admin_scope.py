@@ -50,7 +50,7 @@ with TestClient(app) as client:
     courses = client.get("/api/admin/courses", headers=admin_headers)
     check(courses.status_code == 403, "Platform administrator cannot manage platform-wide courses")
 
-    school_detail = client.get("/api/admin/schools/1", headers=admin_headers)
+    school_detail = client.get("/api/admin/schools/1/finance-options", headers=admin_headers)
     check(school_detail.status_code == 403, "Platform administrator cannot enter school management")
 
     guest = client.post("/api/auth/guest")
