@@ -229,7 +229,7 @@ async function refresh() {
 }
 
 function shell(content) {
-  const nav = user.role === "guest" ? [["dashboard","Guest home"],["materials","My uploads"]] : user.role === "school_admin" ? [["dashboard","Overview"],["school-profile","School profile"],["materials","Learning materials"],["hr","Staff & HR"],["finance","Finance & fees"],["payroll","Payroll"]] : user.role === "administrator" ? [["dashboard","Overview"],["registered-schools","Registered schools"]] : [["dashboard","Overview"],["announcements","Announcements"]];
+  const nav = user.role === "guest" ? [["dashboard","Guest home"],["materials","My uploads"]] : user.role === "school_admin" ? [["dashboard","Overview"],["school-profile","School profile"],["people","Students & admissions"],["attendance","Attendance"],["exams","Examinations"],["reports","Report cards"],["analytics","Academic analytics"],["timetable","Timetable"],["announcements","Announcements"],["communication","Messages"],["competencies","CBC assessment"],["interventions","Learner support"],["wellbeing","Safeguarding"],["materials","Learning materials"],["assignments","Assignments"],["hr","Staff & HR"],["payroll","Payroll"],["finance","Finance & fees"]] : user.role === "administrator" ? [["dashboard","Overview"],["registered-schools","Registered schools"]] : [["dashboard","Overview"],["announcements","Announcements"]];
   if (user.role === "student") nav.push(["fees","My fees"],["interventions","My support plan"],["competencies","CBC portfolio"],["wellbeing","Wellbeing & support"],["study-plan","Study planner"],["learning","Learning centre"],["practice","Practice exams"],["exam-results","Exam results"],["live-classroom","Live classroom"],["timetable","Timetable"]);
   if (user.role === "parent") nav.push(["fees","School fees"],["interventions","Learning support"],["competencies","CBC portfolios"],["wellbeing","Wellbeing & support"],["parent","My children"],["timetable","Timetable"],["communication","Messages"]);
   if (user.role === "teacher") nav.push(["careers","Job opportunities"],["interventions","Learner interventions"],["competencies","CBC assessment"],["wellbeing","Safeguarding cases"],["communication","Messages"],["teaching","Teaching workspace"],["live-classroom","Live classroom"],["timetable","Timetable"],["attendance","Attendance"],["exams","Examinations"],["reports","Performance reports"],["analytics","Exam analytics"],["hr","Staff & HR"],["payroll","Payroll & payslips"]);
@@ -863,23 +863,23 @@ function render() {
     html = studentExamResultsWorkspace();
   } else if (tab === "announcements") {
     html = announcementsWorkspace();
-  } else if (tab === "communication" && ["parent","teacher","administrator"].includes(user.role)) {
+  } else if (tab === "communication" && ["parent","teacher","administrator","school_admin"].includes(user.role)) {
     html = communicationWorkspace();
-  } else if (tab === "wellbeing" && ["student","parent","teacher","administrator"].includes(user.role)) {
+  } else if (tab === "wellbeing" && ["student","parent","teacher","administrator","school_admin"].includes(user.role)) {
     html = wellbeingWorkspace();
-  } else if (tab === "competencies" && ["student","parent","teacher","administrator"].includes(user.role)) {
+  } else if (tab === "competencies" && ["student","parent","teacher","administrator","school_admin"].includes(user.role)) {
     html = competencyWorkspace();
-  } else if (tab === "timetable" && ["student","teacher","administrator","parent"].includes(user.role)) {
+  } else if (tab === "timetable" && ["student","teacher","administrator","parent","school_admin"].includes(user.role)) {
     html = timetableWorkspace();
   } else if (tab === "live-classroom" && ["student","teacher","administrator"].includes(user.role)) {
     html = liveClassroomWorkspace();
-  } else if (tab === "attendance" && ["teacher","administrator"].includes(user.role)) {
+  } else if (tab === "attendance" && ["teacher","administrator","school_admin"].includes(user.role)) {
     html = attendanceWorkspace();
-  } else if (tab === "exams" && ["teacher","administrator"].includes(user.role)) {
+  } else if (tab === "exams" && ["teacher","administrator","school_admin"].includes(user.role)) {
     html = examinationsWorkspace();
-  } else if (tab === "reports" && ["teacher","administrator"].includes(user.role)) {
+  } else if (tab === "reports" && ["teacher","administrator","school_admin"].includes(user.role)) {
     html = classReportsWorkspace();
-  } else if (tab === "analytics" && ["teacher","administrator"].includes(user.role)) {
+  } else if (tab === "analytics" && ["teacher","administrator","school_admin"].includes(user.role)) {
     html = examinationAnalyticsWorkspace();
   } else if (tab === "parent" && user.role === "parent") {
     html = parentWorkspace();
