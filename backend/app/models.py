@@ -1096,3 +1096,18 @@ class SchoolPayrollItem(Base):
     adjustment_note: Mapped[str] = mapped_column(String(1000), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     __table_args__ = (UniqueConstraint("payroll_run_id", "staff_profile_id"),)
+
+
+class SchoolNotificationDelivery(Base):
+    __tablename__ = "school_notification_deliveries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    event: Mapped[str] = mapped_column(String(40), index=True)
+    channel: Mapped[str] = mapped_column(String(20))
+    recipient: Mapped[str] = mapped_column(String(254))
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    provider_message_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    error_message: Mapped[str] = mapped_column(String(1000), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (UniqueConstraint("school_id", "event", "channel"),)
