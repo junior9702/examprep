@@ -31,4 +31,4 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
       - name: Build debug APK
-        run: ./gradlew -PcompileSdkVersion=36 -PtargetSdkVersion=36 :app:assembleDebug
+        run: bash ./gradlew -PcompileSdkVersion=36 -PtargetSdkVersion=36 :app:assembleDebug
