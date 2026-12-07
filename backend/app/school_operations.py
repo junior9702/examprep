@@ -29,7 +29,7 @@ class Book(BaseModel):
     category:str=""
     copies_total:int=Field(default=1,ge=1,le=100000)
     shelf:str=""
-class Transport(BaseModel):
+class Loan(BaseModel):\n    student_id:int\n    due_at:datetime\nclass Transport(BaseModel):
     record_type:str=Field(pattern="^(vehicle|route)$")
     name:str=Field(min_length=1,max_length=180)
     registration_number:str=""
@@ -100,3 +100,31 @@ def add_activity(school_id:int,data:Activity,db:Session=Depends(get_db),user:mod
         enrolled=db.scalar(select(models.StudentAdmissionRecord.id).where(models.StudentAdmissionRecord.school_id==school_id,models.StudentAdmissionRecord.student_id==data.student_id,models.StudentAdmissionRecord.status=="active"))
         if not enrolled: raise HTTPException(404,"Learner is not registered at this school")
     x=models.SchoolClubRecord(school_id=school_id,**data.model_dump());db.add(x);db.commit();db.refresh(x);return {"id":x.id,"name":x.name}
+
+@router.post("/api/admin/schools/{school_id}/library/{book_id}/loans",status_code=201)
+def issue_book(school_id:int,book_id:int,data:Loan,db:Session=Depends(get_db),user:models.User=Depends(current_user)):
+    access(school_id,user,db)
+    enrolled=db.scalar(select(models.StudentAdmissionRecord.id).where(models.StudentAdmissionRecord.school_id==school_id,models.StudentAdmissionRecord.student_id==data.student_id,models.StudentAdmissionRecord.status=="active"))
+    if not enrolled:
+        enrolled=db.scalar(select(models.SchoolEnrollment.id).join(models.SchoolClass,models.SchoolClass.id==models.SchoolEnrollment.class_id).where(models.SchoolClass.school_id==school_id,models.SchoolEnrollment.student_id==data.student_id))
+    if not enrolled: raise HTTPException(404,"Learner is not registered at this school")
+    book=db.scalar(select(models.SchoolLibraryBook).where(models.SchoolLibraryBook.id==book_id,models.SchoolLibraryBook.school_id==school_id))
+    if not book: raise HTTPException(404,"Book not found")
+    if book.copies_available<1: raise HTTPException(409,"No copies are currently available")
+    if data.due_at.replace(tzinfo=timezone.utc)<=datetime.now(timezone.utc): raise HTTPException(400,"Due date must be in the future")
+    book.copies_available-=1
+    loan=models.SchoolLibraryLoan(school_id=school_id,book_id=book_id,student_id=data.student_id,issued_by=user.id,due_at=data.due_at)
+    db.add(loan);db.commit();db.refresh(loan)
+    return {"loan_id":loan.id,"status":loan.status,"copies_available":book.copies_available}
+
+@router.post("/api/admin/schools/{school_id}/library/loans/{loan_id}/return")
+def return_book(school_id:int,loan_id:int,db:Session=Depends(get_db),user:models.User=Depends(current_user)):
+    access(school_id,user,db)
+    loan=db.scalar(select(models.SchoolLibraryLoan).where(models.SchoolLibraryLoan.id==loan_id,models.SchoolLibraryLoan.school_id==school_id))
+    if not loan: raise HTTPException(404,"Loan not found")
+    if loan.status=="returned": raise HTTPException(409,"Book has already been returned")
+    book=db.get(models.SchoolLibraryBook,loan.book_id)
+    loan.status="returned";loan.returned_at=datetime.now(timezone.utc)
+    if book: book.copies_available=min(book.copies_total,book.copies_available+1)
+    db.commit()
+    return {"loan_id":loan.id,"status":loan.status}
