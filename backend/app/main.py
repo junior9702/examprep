@@ -33,7 +33,16 @@ async def lifespan(app: FastAPI):
     yield
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=settings.allowed_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+# Trust configured production/local origins plus only this account's ExamPrep Vercel previews.
+# This prevents each new preview URL from breaking browser CORS preflight.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.allowed_origins,
+    allow_origin_regex=r"^https://examprep-[a-z0-9-]+-juniorfelix9702-9731\.vercel\.app$",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 bearer = HTTPBearer(auto_error=False)
 
 @app.get("/health")
