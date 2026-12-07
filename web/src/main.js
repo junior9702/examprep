@@ -66,13 +66,31 @@ function notice() {
 }
 
 async function startGuestSession() {
+  const button = document.querySelector("#home-guest");
+  if (button) { button.disabled = true; button.textContent = "Opening guest workspace…"; }
   try {
     const result = await request("/api/auth/guest", { method:"POST" });
-    token=result.access_token; user=result.user;
-    localStorage.setItem("examprep_token",token);
-    localStorage.setItem("examprep_user",JSON.stringify(user));
-    tab="materials"; await refresh();
-  } catch(error) { state.error=error.message; authView("home"); }
+    if (!result?.access_token || !result?.user || result.user.role !== "guest") {
+      throw new Error("The guest session could not be created. Please try again.");
+    }
+    token = result.access_token;
+    user = result.user;
+    localStorage.setItem("examprep_token", token);
+    localStorage.setItem("examprep_user", JSON.stringify(user));
+    tab = "dashboard";
+    await refresh();
+  } catch(error) {
+    token = "";
+    user = null;
+    localStorage.removeItem("examprep_token");
+    localStorage.removeItem("examprep_user");
+    authView("home");
+    const alert = document.createElement("div");
+    alert.className = "notice error";
+    alert.setAttribute("role", "alert");
+    alert.textContent = "Guest access could not open: " + (error?.message || "Please try again.");
+    root.querySelector(".public-home")?.prepend(alert);
+  }
 }
 
 function authView(mode = "home") {
@@ -170,7 +188,8 @@ async function refresh() {
       state.cbcParentPortfolios = portfolios;
     } else if (role === "guest") {
       const [practiceCourses, materials] = await Promise.all([request("/api/courses"),request("/api/files?purpose=study_material")]);
-      Object.assign(state,{practiceCourses,materials}); tab="materials";
+      Object.assign(state,{practiceCourses,materials});
+      // Keep the guest on the guest home page after sign-in; uploads are opened from its navigation.
     } else if (role === "school_admin") {
       const schools = await request("/api/admin/schools");
       Object.assign(state, { schools });
