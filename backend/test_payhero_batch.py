@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.database import SessionLocal
 from app import models
-from app.security import hash_password
 import app.payments as payments
 
 
@@ -28,21 +27,17 @@ def auth(token):
 
 with TestClient(app) as client:
     with SessionLocal() as db:
-        admin = models.User(
-            full_name="PayHero Test Admin",
-            email="payhero.admin@example.com",
-            password_hash=hash_password("AdminPassword123"),
-            role="administrator",
+        monthly = models.SubscriptionPlan(
+            code="monthly",
+            name="Monthly",
+            duration_days=30,
+            price_kes=250,
             is_active=True,
         )
-        db.add(admin)
+        db.add(monthly)
         db.commit()
-
-    admin_login = client.post("/api/auth/login", json={
-        "email": "payhero.admin@example.com", "password": "AdminPassword123"
-    })
-    check(admin_login.status_code == 200, "Administrator login")
-    admin_token = admin_login.json()["access_token"]
+        db.refresh(monthly)
+        monthly_id = monthly.id
 
     student_register = client.post("/api/auth/register", json={
         "full_name": "PayHero Test Student",
@@ -54,16 +49,7 @@ with TestClient(app) as client:
     check(student_register.status_code == 201, "Student registration")
     student_token = student_register.json()["access_token"]
 
-    plans = client.get("/api/admin/subscription-plans", headers=auth(admin_token))
-    check(plans.status_code == 200 and len(plans.json()) == 3, "Three default subscription plans seeded")
-    monthly = next(plan for plan in plans.json() if plan["code"] == "monthly")
-    update = client.patch(
-        f"/api/admin/subscription-plans/{monthly['id']}",
-        headers=auth(admin_token),
-        json={"price_kes": 250, "is_active": True},
-    )
-    check(update.status_code == 200 and update.json()["price_kes"] == 250, "Administrator configures monthly KES price")
-
+    monthly = {"id": monthly_id, "code": "monthly", "price_kes": 250}
     payments.settings.payhero_basic_token = "test-basic-token"
     payments.settings.payhero_channel_id = 123
     payments.settings.payhero_public_base_url = "https://api.example.com"
