@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     supabase_secret_key: str = Field(default="", validation_alias=AliasChoices("SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"))
     supabase_storage_bucket: str = "examprep-files"
     resend_api_key: str = ""
-    notification_from_email: str = "ExamPrep Kenya <notifications@examprep.co.ke>"
+    notification_from_email: str = ""
     whatsapp_access_token: str = ""
     whatsapp_phone_number_id: str = ""
     whatsapp_api_version: str = "v22.0"
