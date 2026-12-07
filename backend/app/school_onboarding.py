@@ -117,3 +117,25 @@ def approve_school_application(school_id: int,
     notifications = notify_school_contact(db, "application_approved", applicant, school, reference)
     return {"approved": True, "school_id": school.id, "principal_email": applicant.email,
         "notifications": notifications}
+
+
+@router.post("/api/admin/school-onboarding/applications/{school_id}/notifications/retry")
+def retry_school_notifications(school_id: int, event: str = "application_received",
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db)):
+    platform_admin(credentials, db)
+    if event not in {"application_received", "application_approved"}:
+        raise HTTPException(400, "Unsupported notification event")
+    school = db.get(models.School, school_id)
+    if not school:
+        raise HTTPException(404, "School application not found")
+    application = db.scalar(select(models.SchoolOnboardingApplication).where(
+        models.SchoolOnboardingApplication.school_id == school.id))
+    if event == "application_approved" and (not school.is_active or not application or application.status != "approved"):
+        raise HTTPException(409, "Approval notifications can only be sent after the school is approved")
+    principal = db.get(models.User, school.created_by)
+    if not principal:
+        raise HTTPException(409, "Principal account is missing")
+    reference = f"EP-SCH-{school.id:06d}"
+    return {"school_id": school.id, "event": event,
+        "notifications": notify_school_contact(db, event, principal, school, reference)}
