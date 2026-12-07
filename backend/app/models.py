@@ -1111,3 +1111,73 @@ class SchoolNotificationDelivery(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     __table_args__ = (UniqueConstraint("school_id", "event", "channel"),)
+
+
+# School operations modules: library, transport, facilities/assets and co-curricular activities.
+class SchoolLibraryBook(Base):
+    __tablename__ = "school_library_books"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    isbn: Mapped[str] = mapped_column(String(32), default="")
+    title: Mapped[str] = mapped_column(String(240))
+    author: Mapped[str] = mapped_column(String(180), default="")
+    category: Mapped[str] = mapped_column(String(100), default="")
+    copies_total: Mapped[int] = mapped_column(Integer, default=1)
+    copies_available: Mapped[int] = mapped_column(Integer, default=1)
+    shelf: Mapped[str] = mapped_column(String(80), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+class SchoolLibraryLoan(Base):
+    __tablename__ = "school_library_loans"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    book_id: Mapped[int] = mapped_column(ForeignKey("school_library_books.id"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    issued_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="issued", index=True)
+
+class SchoolTransportRecord(Base):
+    __tablename__ = "school_transport_records"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    record_type: Mapped[str] = mapped_column(String(20), index=True)
+    name: Mapped[str] = mapped_column(String(180))
+    registration_number: Mapped[str] = mapped_column(String(40), default="")
+    route: Mapped[str] = mapped_column(String(240), default="")
+    capacity: Mapped[int] = mapped_column(Integer, default=0)
+    driver_name: Mapped[str] = mapped_column(String(160), default="")
+    driver_phone: Mapped[str] = mapped_column(String(32), default="")
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+class SchoolAssetRecord(Base):
+    __tablename__ = "school_asset_records"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    asset_type: Mapped[str] = mapped_column(String(40), index=True)
+    name: Mapped[str] = mapped_column(String(180))
+    asset_tag: Mapped[str] = mapped_column(String(80), default="")
+    location: Mapped[str] = mapped_column(String(180), default="")
+    condition: Mapped[str] = mapped_column(String(30), default="good")
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
+    purchase_value: Mapped[int] = mapped_column(Integer, default=0)
+    maintenance_due: Mapped[date | None] = mapped_column(Date, nullable=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+class SchoolClubRecord(Base):
+    __tablename__ = "school_club_records"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    record_type: Mapped[str] = mapped_column(String(20), index=True)
+    name: Mapped[str] = mapped_column(String(180))
+    description: Mapped[str] = mapped_column(Text, default="")
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    event_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
