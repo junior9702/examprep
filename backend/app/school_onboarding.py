@@ -8,6 +8,7 @@ import re
 from .database import get_db
 from . import models
 from .security import hash_password, decode_access_token
+from .notifications import notify_school_contact
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
@@ -59,8 +60,11 @@ def submit_school_application(data: SchoolApplicationIn, db: Session = Depends(g
     db.add(models.SchoolOnboardingApplication(school_id=school.id, applicant_id=applicant.id,
         school_type=data.school_type.strip(), status="pending"))
     db.commit()
-    return {"application_reference": f"EP-SCH-{school.id:06d}",
-        "message": "Your application has been submitted for review. Your principal account will be activated after verification."}
+    reference = f"EP-SCH-{school.id:06d}"
+    notifications = notify_school_contact(db, "application_received", applicant, school, reference)
+    return {"application_reference": reference,
+        "message": "Your application has been submitted for review. Your principal account will be activated after verification.",
+        "notifications": notifications}
 
 @router.get("/api/admin/school-onboarding/applications")
 def list_school_applications(credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
@@ -109,4 +113,7 @@ def approve_school_application(school_id: int,
     applicant.is_active = True
     school.is_active = True
     db.commit()
-    return {"approved": True, "school_id": school.id, "principal_email": applicant.email}
+    reference = f"EP-SCH-{school.id:06d}"
+    notifications = notify_school_contact(db, "application_approved", applicant, school, reference)
+    return {"approved": True, "school_id": school.id, "principal_email": applicant.email,
+        "notifications": notifications}
