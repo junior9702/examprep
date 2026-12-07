@@ -1,6 +1,6 @@
 import "./style.css";
 
-const API = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").replace(/\/$/, "");
+const API = (import.meta.env.DEV ? "http://localhost:8000" : window.location.origin).replace(/\/$/, "");
 const root = document.querySelector("#app");
 let token = localStorage.getItem("examprep_token") || "";
 let user = JSON.parse(localStorage.getItem("examprep_user") || "null");
