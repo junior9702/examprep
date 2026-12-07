@@ -2,6 +2,7 @@
 import os
 import tempfile
 from pathlib import Path
+from sqlalchemy import select
 
 _db_dir = tempfile.TemporaryDirectory()
 _db_path = Path(_db_dir.name) / "test_payhero.db"
@@ -27,16 +28,16 @@ def auth(token):
 
 with TestClient(app) as client:
     with SessionLocal() as db:
-        monthly = models.SubscriptionPlan(
-            code="monthly",
-            name="Monthly",
-            duration_days=30,
-            price_kes=250,
-            is_active=True,
-        )
-        db.add(monthly)
+        # The application startup seeds the three plans; configure the existing
+        # monthly plan directly so this payment test does not require platform
+        # administrator access to global plan-management endpoints.
+        monthly = db.scalar(select(models.SubscriptionPlan).where(
+            models.SubscriptionPlan.code == "monthly"
+        ))
+        check(monthly is not None, "Monthly subscription plan is seeded")
+        monthly.price_kes = 250
+        monthly.is_active = True
         db.commit()
-        db.refresh(monthly)
         monthly_id = monthly.id
 
     student_register = client.post("/api/auth/register", json={
