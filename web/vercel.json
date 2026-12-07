@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://examprep-git-feature-web-and-mobile-c433d5-juniorfelix9702-9731.vercel.app/api/:path*"
+    }
+  ]
+}
