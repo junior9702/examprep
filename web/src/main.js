@@ -207,6 +207,12 @@ async function refresh() {
           request("/api/admin/schools/" + id + "/bank-webhook-events").catch(() => ({events:[]}))
         ]);
         Object.assign(state, { financeOptions, financeCharges, financeLedger, financePaymentChannel, financeBankAccounts: bankAccountsResult.accounts || [], financeBankReconciliation: bankReconciliationResult.transactions || [], financeWebhookEndpoints: webhookEndpointsResult.endpoints || [], financeWebhookEvents: webhookEventsResult.events || [] });\n        state.attendanceClasses = await request("/api/admin/schools/" + id + "/classes");
+        const [terms, teacherCandidates] = await Promise.all([
+          request("/api/admin/schools/" + id + "/terms"),
+          request("/api/admin/schools/" + id + "/staff-candidates")
+        ]);
+        state.academicTerms[id] = terms;
+        state.users = teacherCandidates.map(item => ({id:item.id,full_name:item.full_name,role:"teacher",is_active:true}));
       }
       tab = "dashboard";
     } else if (role === "administrator") {
@@ -504,7 +510,7 @@ function timetableWorkspace() {
   const rows = state.timetable || [];
   const days = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
   let html = '<div class="section-heading"><div><h2>Class timetable & school calendar</h2><p>Weekly lessons, planned substitutions and one-off school events.</p></div></div>';
-  if (user.role === "administrator") {
+  if (["administrator","school_admin"].includes(user.role)) {
     const classes = (state.attendanceClasses || []).map(item => '<option value="' + item.id + '">' + esc(item.school_name + ' · ' + item.name + (item.stream ? ' ' + item.stream : '') + ' · ' + item.academic_year) + '</option>').join('');
     const teachers = (state.users || []).filter(item => item.role === "teacher" && item.is_active).map(item => '<option value="' + item.id + '">' + esc(item.full_name) + '</option>').join('');
     const terms = Object.values(state.academicTerms || {}).flat().map(term => '<option value="' + term.id + '">' + esc(term.name + ' · ' + term.academic_year) + '</option>').join('');
