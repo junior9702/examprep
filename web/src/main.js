@@ -848,7 +848,8 @@ function schoolOperationsWorkspace(kind) {
   const rows=kind==="library"?(op.library?.books||[]).map(x=>'<div class="review-row"><div><b>'+esc(x.title)+'</b><small>'+esc(x.author)+' · '+esc(x.category)+' · '+x.copies_available+'/'+x.copies_total+' available · '+esc(x.shelf)+'</small></div></div>').join("")+(op.library?.loans||[]).map(x=>'<div class="review-row"><div><b>Loan #'+x.id+'</b><small>Student #'+x.student_id+' · due '+esc(x.due_at)+' · '+esc(x.status)+'</small></div></div>').join("") : kind==="transport"?(op.transport||[]).map(x=>'<div class="review-row"><div><b>'+esc(x.name)+' · '+esc(x.record_type)+'</b><small>'+esc(x.registration_number)+' · '+esc(x.route)+' · Driver: '+esc(x.driver_name)+' '+esc(x.driver_phone)+'</small></div></div>').join("") : kind==="assets"?(op.assets||[]).map(x=>'<div class="review-row"><div><b>'+esc(x.name)+' · '+esc(x.asset_type)+'</b><small>'+esc(x.asset_tag)+' · '+esc(x.location)+' · '+esc(x.condition)+' · Qty '+x.quantity+' · KSh '+x.purchase_value+' · Maintenance '+esc(x.maintenance_due||"not scheduled")+'</small></div></div>').join("") :(op.activities||[]).map(x=>'<div class="review-row"><div><b>'+esc(x.name)+' · '+esc(x.record_type)+'</b><small>'+esc(x.description)+' · '+esc(x.event_date||"No date")+' · '+esc(x.status)+(x.student_id?' · Student #'+x.student_id:'')+'</small></div></div>').join("");
   return '<div class="section-heading"><h2>'+heading+'</h2><p>School-scoped records. Only authorised members of this school can access these operational records.</p></div><div class="stats-grid"><article class="stat-card"><span>Library books</span><b>'+Number(op.summary?.books||0)+'</b></article><article class="stat-card"><span>Open loans</span><b>'+Number(op.summary?.open_loans||0)+'</b></article><article class="stat-card"><span>Transport records</span><b>'+Number(op.summary?.transport||0)+'</b></article><article class="stat-card"><span>Assets</span><b>'+Number(op.summary?.assets||0)+'</b></article></div>'+form+'<section class="panel"><h3>Registered records</h3>'+(rows||'<div class="empty">No records have been added yet.</div>')+'</section><input type="hidden" id="ops-school-id" value="'+schoolId+'">';
 }
-\nfunction render() {
+
+function render() {
   if (!token || !user) return authView();
   let html = "";
   if (tab === "dashboard" && user.role === "guest") {
@@ -857,7 +858,11 @@ function schoolOperationsWorkspace(kind) {
     html = dashboardWorkspace();
   } else if (tab === "school-profile" && user.role === "school_admin") { html = schoolProfileWorkspace();
   } else if (tab === "registered-schools" && user.role === "administrator") { html = platformRegisteredSchoolsWorkspace();
-  } else if (tab === "finance" && ["administrator","school_admin"].includes(user.role)) { html = schoolFinanceWorkspace();\n  } else if (tab === "library" && user.role === "school_admin") { html = schoolOperationsWorkspace("library");\n  } else if (tab === "transport" && user.role === "school_admin") { html = schoolOperationsWorkspace("transport");\n  } else if (tab === "assets" && user.role === "school_admin") { html = schoolOperationsWorkspace("assets");\n  } else if (tab === "activities" && user.role === "school_admin") { html = schoolOperationsWorkspace("activities");
+  } else if (tab === "finance" && ["administrator","school_admin"].includes(user.role)) { html = schoolFinanceWorkspace();
+  } else if (tab === "library" && user.role === "school_admin") { html = schoolOperationsWorkspace("library");
+  } else if (tab === "transport" && user.role === "school_admin") { html = schoolOperationsWorkspace("transport");
+  } else if (tab === "assets" && user.role === "school_admin") { html = schoolOperationsWorkspace("assets");
+  } else if (tab === "activities" && user.role === "school_admin") { html = schoolOperationsWorkspace("activities");
   } else if (tab === "careers" && user.role === "teacher") { html = careerWorkspace();
   } else if (tab === "hr" && ["administrator","school_admin","teacher"].includes(user.role)) { html = schoolHrWorkspace();
   } else if (tab === "payroll" && ["administrator","school_admin","teacher"].includes(user.role)) { html = payrollWorkspace();
