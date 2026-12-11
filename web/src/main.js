@@ -362,7 +362,7 @@ function classReportsWorkspace() {
 function reportCardWorkspace() {
   const card = state.reportCard;
   const attendance = card.summary.attendance || {};
-  return '<div class="report-actions"><button class="secondary" id="back-class-report">← Back</button>' + (user.role === "administrator" && card.approval?.status === "draft" ? '<button class="primary" id="approve-open-report-card">Approve report card</button>' : '') + '<button class="primary" id="print-report-card">Print / Save as PDF</button></div>' +
+  return '<div class="report-actions"><button class="secondary" id="back-class-report">← Back</button>' + (["administrator","school_admin"].includes(user.role) && card.approval?.status === "draft" ? '<button class="primary" id="approve-open-report-card">Approve report card</button>' : '') + '<button class="primary" id="print-report-card">Print / Save as PDF</button></div>' +
     '<article class="panel report-card-print" id="printable-report-card">' +
     '<div class="report-card-header"><div><p class="eyebrow">EXAMPREP KENYA · STUDENT REPORT</p><h2>' + esc(card.school.name) + '</h2><p>' + esc(card.class.level || card.class.name) + ' ' + esc(card.class.stream || '') + ' · Academic year ' + esc(card.class.academic_year) + (card.term ? ' · ' + esc(card.term.name) : '') + '</p></div><div class="report-card-stamp">' + (card.term ? esc(card.term.name).toUpperCase() + '<br>REPORT' : 'ACADEMIC<br>REPORT') + '</div></div>' +
     '<div class="report-identity"><div><small>STUDENT NAME</small><strong>' + esc(card.student.name) + '</strong></div><div><small>CLASS</small><strong>' + esc(card.class.name + (card.class.stream ? " " + card.class.stream : "")) + '</strong></div><div><small>ISSUED</small><strong>' + esc(card.issued_at) + '</strong></div></div>' +
