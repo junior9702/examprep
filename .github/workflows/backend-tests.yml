@@ -39,6 +39,9 @@ jobs:
       - name: Run Principal School Onboarding tests
         working-directory: backend
         run: python test_school_onboarding.py
+      - name: Run school-based student login tests
+        working-directory: backend
+        run: python test_school_student_login.py
       - name: Run Storage authorization tests
         working-directory: backend
         run: python test_storage_auth.py
