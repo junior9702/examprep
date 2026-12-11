@@ -105,6 +105,10 @@ with TestClient(app) as client:
     register = client.get(f"/api/admin/schools/{school_id}/classes", headers=headers)
     check(register.status_code == 200 and len(register.json()) == 1, "School administrator can view their class register")
 
+    lookup = client.get(f"/api/admin/schools/{school_id}/student-accounts/lookup?email=learner@test.example", headers=headers)
+    check(lookup.status_code == 200 and lookup.json()["id"] == learner_id,
+          "School administrator can securely find a learner account by registered email")
+
     admission = client.post(f"/api/admin/schools/{school_id}/admissions", headers=headers,
         json={"class_id":class_id,"student_id":learner_id,"admission_number":"TEST/001",
               "guardian_name":"Test Guardian","guardian_phone":"+254700000000"})
