@@ -1258,6 +1258,26 @@ def admit_student_to_school(
     return admission_record_data(record, student, data.class_id)
 
 
+@router.get("/api/admin/schools/{school_id}/student-accounts/lookup")
+def lookup_school_student_account(school_id: int, email: str, db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))):
+    school = db.get(models.School, school_id)
+    if not school or not school.is_active:
+        raise HTTPException(404, "Active school not found")
+    student = db.scalar(select(models.User).where(
+        func.lower(models.User.email) == email.strip().lower(),
+        models.User.role == "student", models.User.is_active.is_(True)))
+    if not student:
+        raise HTTPException(404, "No active student account matches that email. Ask the learner to register first.")
+    existing = db.scalar(select(models.StudentAdmissionRecord.id).where(
+        models.StudentAdmissionRecord.school_id == school_id,
+        models.StudentAdmissionRecord.student_id == student.id,
+        models.StudentAdmissionRecord.status == "active"))
+    if existing:
+        raise HTTPException(409, "This learner is already admitted to your school")
+    return {"id":student.id,"full_name":student.full_name,"email":student.email,"phone":student.phone}
+
+
 @router.get("/api/admin/schools/{school_id}/students")
 def school_student_register(
     school_id: int,
