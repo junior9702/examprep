@@ -3404,6 +3404,11 @@ def announcement_visible_query(user, db):
     query = select(models.SchoolAnnouncement)
     if user.role == "administrator":
         return query
+    if user.role == "school_admin":
+        school_ids = select(models.SchoolAdminMembership.school_id).where(
+            models.SchoolAdminMembership.user_id == user.id,
+            models.SchoolAdminMembership.is_active.is_(True))
+        return query.where(models.SchoolCalendarEvent.school_id.in_(school_ids))
     if user.role == "teacher":
         class_ids = select(models.TeacherClassAssignment.class_id).where(
             models.TeacherClassAssignment.teacher_id == user.id
@@ -3643,7 +3648,7 @@ def create_timetable_entry(
 @router.get("/api/timetable")
 def list_timetable(
     term_id: int | None = None, db: Session = Depends(get_db),
-    user: models.User = Depends(require_roles("administrator", "teacher", "student", "parent"))
+    user: models.User = Depends(require_roles("administrator", "teacher", "student", "parent", "school_admin"))
 ):
     query = select(models.TimetableEntry).where(models.TimetableEntry.status == "published")
     if user.role == "administrator":
@@ -3903,6 +3908,12 @@ def list_teacher_substitutions(
         student_ids = select(models.ParentStudentLink.student_id).where(models.ParentStudentLink.parent_id == user.id)
         class_ids = select(models.SchoolEnrollment.class_id).where(models.SchoolEnrollment.student_id.in_(student_ids))
         query = query.join(models.TimetableEntry).where(models.TimetableEntry.class_id.in_(class_ids))
+    elif user.role == "school_admin":
+        school_ids = select(models.SchoolAdminMembership.school_id).where(
+            models.SchoolAdminMembership.user_id == user.id,
+            models.SchoolAdminMembership.is_active.is_(True))
+        class_ids = select(models.SchoolClass.id).where(models.SchoolClass.school_id.in_(school_ids))
+        query = query.join(models.TimetableEntry).where(models.TimetableEntry.class_id.in_(class_ids))
     rows = db.scalars(query.order_by(models.TeacherSubstitution.effective_date,
         models.TeacherSubstitution.id)).all()
     return [substitution_data(item, db) for item in rows]
@@ -3940,12 +3951,19 @@ def calendar_visible_query(user, db):
 @router.post("/api/admin/calendar/events", status_code=201)
 def create_calendar_event(
     data: CalendarEventCreate, db: Session = Depends(get_db),
-    admin: models.User = Depends(require_roles("administrator"))
+    admin: models.User = Depends(require_roles("administrator", "school_admin"))
 ):
     school = db.get(models.School, data.school_id)
     term = db.get(models.AcademicTerm, data.term_id)
     if not school or not school.is_active:
         raise HTTPException(404, "Active school not found")
+    if admin.role == "school_admin":
+        membership = db.scalar(select(models.SchoolAdminMembership.id).where(
+            models.SchoolAdminMembership.school_id == school.id,
+            models.SchoolAdminMembership.user_id == admin.id,
+            models.SchoolAdminMembership.is_active.is_(True)))
+        if not membership:
+            raise HTTPException(403, "You do not administer this school")
     if not term or term.school_id != school.id or not (term.start_date <= data.event_date <= term.end_date):
         raise HTTPException(422, "Event date must fall within the selected school's academic term")
     if term.status != "open":
