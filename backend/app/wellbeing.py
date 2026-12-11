@@ -50,6 +50,11 @@ def case_summary(row, db):
 
 def can_manage(row, user, db):
     if user.role == "administrator": return True
+    if user.role == "school_admin":
+        return db.scalar(select(models.SchoolAdminMembership.id).where(
+            models.SchoolAdminMembership.school_id == row.school_id,
+            models.SchoolAdminMembership.user_id == user.id,
+            models.SchoolAdminMembership.is_active.is_(True))) is not None
     if user.role == "teacher" and row.assigned_to == user.id:
         return db.scalar(select(models.TeacherClassAssignment.id).where(models.TeacherClassAssignment.class_id == row.class_id, models.TeacherClassAssignment.teacher_id == user.id)) is not None
     return False
@@ -82,8 +87,15 @@ def my_reports(db: Session = Depends(get_db), user: models.User = Depends(curren
 
 @router.get("/api/admin/wellbeing/cases")
 def admin_cases(db: Session = Depends(get_db), user: models.User = Depends(current_user)):
-    if user.role != "administrator": raise HTTPException(403, "Administrator access required")
-    rows = db.scalars(select(models.SafeguardingCase).order_by(models.SafeguardingCase.urgency.desc(), models.SafeguardingCase.updated_at.desc()).limit(500)).all()
+    query = select(models.SafeguardingCase)
+    if user.role == "school_admin":
+        school_ids = select(models.SchoolAdminMembership.school_id).where(
+            models.SchoolAdminMembership.user_id == user.id,
+            models.SchoolAdminMembership.is_active.is_(True))
+        query = query.where(models.SafeguardingCase.school_id.in_(school_ids))
+    elif user.role != "administrator":
+        raise HTTPException(403, "School administrator access required")
+    rows = db.scalars(query.order_by(models.SafeguardingCase.urgency.desc(), models.SafeguardingCase.updated_at.desc()).limit(500)).all()
     return [case_summary(r, db) for r in rows]
 
 @router.get("/api/teacher/wellbeing/cases")
@@ -108,9 +120,9 @@ def case_detail(case_id: int, db: Session = Depends(get_db), user: models.User =
 
 @router.patch("/api/admin/wellbeing/cases/{case_id}")
 def update_case(case_id: int, data: CaseUpdate, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
-    if user.role != "administrator": raise HTTPException(403, "Administrator access required")
     row = db.get(models.SafeguardingCase, case_id)
     if not row: raise HTTPException(404, "Case not found")
+    if not can_manage(row, user, db): raise HTTPException(403, "You do not manage this school's safeguarding cases")
     if data.assigned_to is not None:
         teacher = db.get(models.User, data.assigned_to)
         if not teacher or teacher.role != "teacher" or not teacher.is_active: raise HTTPException(422, "Select an active teacher")
