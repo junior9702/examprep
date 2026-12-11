@@ -3408,7 +3408,7 @@ def announcement_visible_query(user, db):
         school_ids = select(models.SchoolAdminMembership.school_id).where(
             models.SchoolAdminMembership.user_id == user.id,
             models.SchoolAdminMembership.is_active.is_(True))
-        return query.where(models.SchoolCalendarEvent.school_id.in_(school_ids))
+        return query.where(models.SchoolAnnouncement.school_id.in_(school_ids))
     if user.role == "teacher":
         class_ids = select(models.TeacherClassAssignment.class_id).where(
             models.TeacherClassAssignment.teacher_id == user.id
@@ -3935,6 +3935,11 @@ def calendar_visible_query(user, db):
     query = select(models.SchoolCalendarEvent)
     if user.role == "administrator":
         return query
+    if user.role == "school_admin":
+        school_ids = select(models.SchoolAdminMembership.school_id).where(
+            models.SchoolAdminMembership.user_id == user.id,
+            models.SchoolAdminMembership.is_active.is_(True))
+        return query.where(models.SchoolCalendarEvent.school_id.in_(school_ids))
     if user.role == "teacher":
         class_ids = select(models.TeacherClassAssignment.class_id).where(models.TeacherClassAssignment.teacher_id == user.id)
     elif user.role == "student":
