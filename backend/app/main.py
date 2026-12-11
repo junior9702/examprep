@@ -2,12 +2,13 @@ from contextlib import asynccontextmanager
 import json
 from datetime import datetime, timezone
 from fastapi import FastAPI, Depends, HTTPException, status, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select, func, inspect, text
 from sqlalchemy.orm import Session
 from .config import settings
-from .database import Base, engine, get_db
+from .database import Base, engine, get_db, SessionLocal
 from . import models, schemas
 from .catalog import CATALOG
 from .security import hash_password, verify_password, create_access_token, decode_access_token
@@ -50,6 +51,24 @@ async def lifespan(app: FastAPI):
     yield
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+
+@app.middleware("http")
+async def enforce_initial_password_change(request: Request, call_next):
+    if request.url.path not in {"/api/auth/login", "/api/auth/change-password", "/health"}:
+        authorization = request.headers.get("authorization", "")
+        if authorization.lower().startswith("bearer "):
+            try:
+                payload = decode_access_token(authorization.split(" ", 1)[1])
+                user_id = int(payload["sub"])
+                with SessionLocal() as session:
+                    account = session.get(models.User, user_id)
+                    if account and account.is_active and account.must_change_password:
+                        return JSONResponse(status_code=403, content={
+                            "detail": "Change your temporary password before using ExamPrep."
+                        })
+            except Exception:
+                pass
+    return await call_next(request)
 # Trust configured production/local origins plus only this account's ExamPrep Vercel previews.
 # This prevents each new preview URL from breaking browser CORS preflight.
 app.add_middleware(
