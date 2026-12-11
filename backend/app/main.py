@@ -396,3 +396,7 @@ app.include_router(school_onboarding_router)
 
 from .school_operations import router as school_operations_router
 app.include_router(school_operations_router)
+
+
+from .school_finance_operations import router as school_finance_operations_router
+app.include_router(school_finance_operations_router)
