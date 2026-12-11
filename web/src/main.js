@@ -213,7 +213,9 @@ async function refresh() {
           request("/api/admin/schools/" + id + "/staff-candidates")
         ]);
         state.academicTerms[id] = terms;
-        state.users = teacherCandidates.map(item => ({id:item.id,full_name:item.full_name,role:"teacher",is_active:true}));\n        state.assignments = await request("/api/teacher/assignments");\n        state.materials = await request("/api/files?purpose=study_material");
+        state.users = teacherCandidates.map(item => ({id:item.id,full_name:item.full_name,role:"teacher",is_active:true}));
+        state.assignments = await request("/api/teacher/assignments");
+        state.materials = await request("/api/files?purpose=study_material");
       }
       tab = "dashboard";
     } else if (role === "administrator") {
