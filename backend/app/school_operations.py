@@ -29,7 +29,11 @@ class Book(BaseModel):
     category:str=""
     copies_total:int=Field(default=1,ge=1,le=100000)
     shelf:str=""
-class Loan(BaseModel):\n    student_id:int\n    due_at:datetime\nclass Transport(BaseModel):
+class Loan(BaseModel):
+    student_id: int
+    due_at: datetime
+
+class Transport(BaseModel):
     record_type:str=Field(pattern="^(vehicle|route)$")
     name:str=Field(min_length=1,max_length=180)
     registration_number:str=""
