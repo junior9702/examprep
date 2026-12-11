@@ -272,8 +272,18 @@ def student_dashboard(db: Session = Depends(get_db), user: models.User = Depends
     return {"completed_lessons": completed, "quiz_attempts": len(attempts), "average_percentage": round(score * 100 / total, 1) if total else 0}
 
 @app.post("/api/teacher/assignments", status_code=201)
-def create_assignment(data: schemas.AssignmentCreate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("teacher", "administrator"))):
+def create_assignment(data: schemas.AssignmentCreate, db: Session = Depends(get_db), user: models.User = Depends(require_roles("teacher", "administrator", "school_admin"))):
     class_ids = sorted(set(data.class_ids))
+    if user.role == "school_admin":
+        school_ids = set(db.scalars(select(models.SchoolAdminMembership.school_id).where(
+            models.SchoolAdminMembership.user_id == user.id,
+            models.SchoolAdminMembership.is_active.is_(True))).all())
+        allowed = set(db.scalars(select(models.SchoolClass.id).where(
+            models.SchoolClass.school_id.in_(school_ids))).all())
+        if not class_ids:
+            class_ids = sorted(allowed)
+        if not class_ids or not set(class_ids).issubset(allowed):
+            raise HTTPException(403, "You can only assign work to classes in your school")
     if class_ids:
         classes = db.scalars(select(models.SchoolClass).where(models.SchoolClass.id.in_(class_ids))).all()
         if len(classes) != len(class_ids):
