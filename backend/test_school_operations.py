@@ -72,6 +72,33 @@ with TestClient(app) as client:
     returned = client.post(f"/api/admin/schools/{school_id}/library/loans/{loan.json()['loan_id']}/return", headers=headers)
     check(returned.status_code == 200, "Library can record a book return")
 
+    expense = client.post(f"/api/admin/schools/{school_id}/expenses", headers=headers,
+        json={"category":"Utilities","description":"Water bill","vendor":"Water Company","amount_kes":2000,"payment_method":"bank"})
+    check(expense.status_code == 201 and expense.json()["status"] == "submitted", "School can record a pending expense")
+    expense_id = expense.json()["id"]
+    approved = client.patch(f"/api/admin/schools/{school_id}/expenses/{expense_id}", headers=headers,
+        json={"status":"approved"})
+    check(approved.status_code == 200 and approved.json()["status"] == "approved", "School can approve an expense")
+    paid = client.patch(f"/api/admin/schools/{school_id}/expenses/{expense_id}", headers=headers,
+        json={"status":"paid"})
+    check(paid.status_code == 200 and paid.json()["status"] == "paid", "Approved expenses can be marked paid")
+
+    pledge = client.post(f"/api/admin/schools/{school_id}/pledges", headers=headers,
+        json={"learner_id":learner_id,"guardian_name":"Test Guardian","guardian_phone":"+254700000000",
+              "purpose":"Library support","amount_pledged":3000})
+    check(pledge.status_code == 201, "School can register a parent or community pledge")
+    pledge_id = pledge.json()["id"]
+    receipt = client.post(f"/api/admin/schools/{school_id}/pledges/{pledge_id}/receipts", headers=headers,
+        json={"amount_kes":1000,"payment_method":"mpesa","reference":"MPESA-TEST-1"})
+    check(receipt.status_code == 201 and receipt.json()["status"] == "partial", "Pledge receipts update the outstanding balance")
+
+    cashbook = client.get(f"/api/admin/schools/{school_id}/cashbook", headers=headers)
+    check(cashbook.status_code == 200 and cashbook.json()["total_expenses_kes"] == 2000
+          and cashbook.json()["total_income_kes"] == 1000, "Cashbook consolidates received pledges and paid expenses")
+    summary = client.get(f"/api/admin/schools/{school_id}/finance/summary", headers=headers)
+    check(summary.status_code == 200 and summary.json()["net_cashflow_kes"] == -1000,
+          "Finance summary reports net cashflow and outstanding pledges")
+
     isolated = client.get(f"/api/admin/schools/{other_school_id}/classes", headers=headers)
     check(isolated.status_code == 403, "School administrators cannot access another school's records")
 
