@@ -48,6 +48,18 @@ with TestClient(app) as client:
 
     admin_headers = token_for(client, "hr-admin@example.com", "AdminPassword123")
     teacher_headers = token_for(client, "hr-teacher@example.com", "TeacherPassword123")
+
+    my_classes = client.get("/api/teacher/my-classes", headers=teacher_headers)
+    check(my_classes.status_code == 200
+        and my_classes.json()["total_classes"] == 1
+        and my_classes.json()["classes"][0]["school_id"] == school_id
+        and my_classes.json()["classes"][0]["subjects"] == ["Mathematics"],
+        "Teacher dashboard exposes only explicitly assigned classes and subjects")
+    check(my_classes.json()["total_students"] == 0,
+        "Teacher dashboard reports enrolled learner count without exposing learner records")
+
+    admin_classes = client.get("/api/teacher/my-classes", headers=admin_headers)
+    check(admin_classes.status_code == 403, "Non-teacher cannot access teacher class dashboard")
     manager_headers = token_for(client, "hr-manager@example.com", "ManagerPassword123")
 
     candidates = client.get(f"/api/admin/schools/{school_id}/staff-candidates", headers=manager_headers)
