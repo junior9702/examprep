@@ -1076,6 +1076,66 @@ def transfer_admitted_student(
 
 
 
+class SchoolAdmissionCreate(BaseModel):
+    class_id: int
+    student_id: int
+    admission_number: str = Field(min_length=1, max_length=40)
+    guardian_name: str = Field(default="", max_length=160)
+    guardian_phone: str = Field(default="", max_length=32)
+    admission_date: date | None = None
+    notes: str = Field(default="", max_length=2000)
+
+
+@router.post("/api/admin/schools/{school_id}/admissions", status_code=201)
+def admit_student_to_school(
+    school_id: int, data: SchoolAdmissionCreate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator"))
+):
+    school = db.get(models.School, school_id)
+    school_class = db.get(models.SchoolClass, data.class_id)
+    student = db.get(models.User, data.student_id)
+    if not school or not school.is_active:
+        raise HTTPException(404, "Active school not found")
+    if not school_class or school_class.school_id != school_id:
+        raise HTTPException(404, "Class not found in this school")
+    if not student or student.role != "student" or not student.is_active:
+        raise HTTPException(404, "Active student account not found")
+    duplicate = db.scalar(select(models.StudentAdmissionRecord).where(
+        models.StudentAdmissionRecord.school_id == school_id,
+        (models.StudentAdmissionRecord.student_id == student.id) |
+        (func.lower(models.StudentAdmissionRecord.admission_number) == data.admission_number.strip().lower())
+    ))
+    if duplicate:
+        raise HTTPException(409, "This learner is already admitted or the admission number is in use")
+    enrollment = db.scalar(select(models.SchoolEnrollment).where(
+        models.SchoolEnrollment.class_id == data.class_id,
+        models.SchoolEnrollment.student_id == student.id
+    ))
+    if not enrollment:
+        enrollment = models.SchoolEnrollment(class_id=data.class_id, student_id=student.id)
+        db.add(enrollment)
+        db.flush()
+    record = models.StudentAdmissionRecord(
+        school_id=school_id, student_id=student.id,
+        admission_number=data.admission_number.strip(),
+        guardian_name=data.guardian_name.strip(),
+        guardian_phone=data.guardian_phone.strip(),
+        admission_date=data.admission_date or date.today(),
+        notes=data.notes.strip(), created_by=admin.id
+    )
+    db.add(record)
+    db.flush()
+    db.add(models.StudentAdmissionEvent(
+        admission_record_id=record.id, event_type="admitted",
+        new_status="active", reason="Initial admission record created",
+        changed_by=admin.id
+    ))
+    db.commit()
+    db.refresh(record)
+    return admission_record_data(record, student, data.class_id)
+
+
 @router.get("/api/admin/schools/{school_id}/students")
 def school_student_register(
     school_id: int,
