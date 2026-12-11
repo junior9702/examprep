@@ -41,7 +41,7 @@ with TestClient(app) as client:
         db.add(models.SchoolAdminMembership(school_id=school.id, user_id=principal.id, assigned_by=principal.id))
         db.add(models.SchoolAdminMembership(school_id=other_school.id, user_id=outsider.id, assigned_by=outsider.id))
         db.commit()
-        school_id, other_school_id, learner_id, teacher_id = school.id, other_school.id, learner.id, teacher.id
+        school_id, other_school_id, learner_id, teacher_id, principal_id = school.id, other_school.id, learner.id, teacher.id, principal.id
 
     login = client.post("/api/auth/login", json={"email":"principal@test.example","password":"SchoolAdminPassword123"})
     check(login.status_code == 200, "School administrator can sign in")
@@ -55,7 +55,7 @@ with TestClient(app) as client:
     with SessionLocal() as db:
         db.add(models.TeacherClassAssignment(class_id=class_id,teacher_id=teacher_id,subject="Mathematics"))
         db.add(models.AcademicTerm(school_id=school_id,academic_year="2026",term_number=1,name="Term 1",
-            start_date=date(2026,1,1),end_date=date(2026,12,31),status="open",created_by=principal.id))
+            start_date=date(2026,1,1),end_date=date(2026,12,31),status="open",created_by=principal_id))
         db.commit()
         term_id=db.scalar(select(models.AcademicTerm.id).where(models.AcademicTerm.school_id==school_id))
 
