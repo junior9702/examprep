@@ -100,6 +100,44 @@ with TestClient(app) as client:
     students = client.get(f"/api/admin/schools/{school_id}/students", headers=headers)
     check(students.status_code == 200 and students.json()["total"] == 1, "School administrator can view the school learner register")
 
+    competency = client.post(f"/api/admin/schools/{school_id}/competencies", headers=headers,
+        json={"class_level":"Grade 7","learning_area":"Mathematics","strand":"Numbers",
+              "sub_strand":"Whole numbers","outcome":"Apply number concepts to solve problems."})
+    check(competency.status_code == 201, "School administrator can configure school CBC outcomes")
+    competencies = client.get(f"/api/admin/schools/{school_id}/competencies", headers=headers)
+    check(competencies.status_code == 200 and len(competencies.json()) == 1,
+          "School administrator can view the school's CBC outcomes")
+
+    intervention = client.post("/api/teacher/intervention-plans", headers=headers,
+        json={"class_id":class_id,"student_id":learner_id,"subject":"Mathematics",
+              "focus_area":"Number operations","target_average":70,
+              "goal":"Improve accuracy in number operations.","support_strategy":"Weekly guided practice",
+              "review_date":(date.today()+timedelta(days=30)).isoformat()})
+    check(intervention.status_code == 201, "School administrator can create a learner intervention plan")
+    intervention_id = intervention.json()["id"]
+    dashboard = client.get(f"/api/admin/schools/{school_id}/intervention-dashboard", headers=headers)
+    check(dashboard.status_code == 200 and dashboard.json()["summary"]["total_plans"] == 1,
+          "School administrator can monitor learner intervention plans")
+    approved_plan = client.patch(f"/api/admin/intervention-plans/{intervention_id}/approve", headers=headers)
+    check(approved_plan.status_code == 200, "School administrator can approve an intervention plan")
+
+    learner_login = client.post("/api/auth/login", json={"email":"learner@test.example","password":"LearnerPassword123"})
+    learner_headers = {"Authorization":"Bearer "+learner_login.json()["access_token"]}
+    concern = client.post("/api/wellbeing/reports", headers=learner_headers,
+        json={"class_id":class_id,"category":"bullying","urgency":"normal",
+              "description":"A learner has reported repeated bullying in class."})
+    check(concern.status_code == 201, "Learners can submit confidential safeguarding reports")
+    cases = client.get("/api/admin/wellbeing/cases", headers=headers)
+    check(cases.status_code == 200 and len(cases.json()) == 1,
+          "School administrator can view safeguarding cases from their own school")
+    case_id = cases.json()[0]["id"]
+    case_detail = client.get(f"/api/wellbeing/cases/{case_id}", headers=headers)
+    check(case_detail.status_code == 200, "School administrator can open a safeguarding case")
+    updated_case = client.patch(f"/api/admin/wellbeing/cases/{case_id}", headers=headers,
+        json={"status":"reviewing"})
+    check(updated_case.status_code == 200 and updated_case.json()["status"] == "reviewing",
+          "School administrator can update safeguarding case status")
+
     book = client.post(f"/api/admin/schools/{school_id}/library", headers=headers,
         json={"title":"Mathematics Grade 7","author":"ExamPrep","copies_total":2})
     check(book.status_code == 201, "School administrator can catalogue library books")
