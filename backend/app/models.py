@@ -179,6 +179,8 @@ class School(Base):
     name: Mapped[str] = mapped_column(String(200), index=True)
     code: Mapped[str] = mapped_column(String(40), unique=True, index=True)
     county: Mapped[str] = mapped_column(String(100), default="")
+    logo_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    cover_image_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
