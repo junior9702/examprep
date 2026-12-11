@@ -14,11 +14,20 @@ from .security import hash_password, verify_password, create_access_token, decod
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    # Lightweight forward migration for existing deployments; create_all does not alter existing tables.
-    if "school_id" not in {column["name"] for column in inspect(engine).get_columns("file_assets")}:
-        with engine.begin() as connection:
+    # Multiple serverless instances can start at the same time. PostgreSQL
+    # CREATE TABLE also creates a composite row type, so concurrent
+    # create_all() calls can collide on pg_type_typname_nsp_index.
+    # Serialize schema initialization with a transaction-scoped advisory lock.
+    with engine.begin() as connection:
+        if connection.dialect.name == "postgresql":
+            connection.execute(text("SELECT pg_advisory_xact_lock(72623859790382856)"))
+        Base.metadata.create_all(bind=connection)
+
+        # Lightweight forward migration for existing deployments;
+        # create_all() does not add columns to existing tables.
+        if "school_id" not in {column["name"] for column in inspect(connection).get_columns("file_assets")}:
             connection.execute(text("ALTER TABLE file_assets ADD COLUMN school_id INTEGER"))
+
     from .database import SessionLocal
     with SessionLocal() as db:
         defaults = [
