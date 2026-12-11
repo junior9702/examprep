@@ -1,6 +1,6 @@
 import os
 import tempfile
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 temp_dir = tempfile.TemporaryDirectory()
@@ -27,9 +27,9 @@ with TestClient(app) as client:
             password_hash=hash_password("SchoolAdminPassword123"), role="school_admin")
         learner = models.User(full_name="Test Learner", email="learner@test.example",
             password_hash=hash_password("LearnerPassword123"), role="student")
-        outsider = models.User(full_name="Other Principal", email="other@test.example",
+        teacher = models.User(full_name="Class Teacher", email="teacher@test.example",\n            password_hash=hash_password("TeacherPassword123"), role="teacher")\n        outsider = models.User(full_name="Other Principal", email="other@test.example",
             password_hash=hash_password("OtherPassword123"), role="school_admin")
-        db.add_all([principal, learner, outsider])
+        db.add_all([principal, learner, teacher, outsider])
         db.flush()
         school = models.School(name="Test School", code="TEST-OPS", county="Nairobi", created_by=principal.id)
         other_school = models.School(name="Other School", code="OTHER-OPS", county="Kiambu", created_by=outsider.id)
@@ -38,7 +38,7 @@ with TestClient(app) as client:
         db.add(models.SchoolAdminMembership(school_id=school.id, user_id=principal.id, assigned_by=principal.id))
         db.add(models.SchoolAdminMembership(school_id=other_school.id, user_id=outsider.id, assigned_by=outsider.id))
         db.commit()
-        school_id, other_school_id, learner_id = school.id, other_school.id, learner.id
+        school_id, other_school_id, learner_id, teacher_id = school.id, other_school.id, learner.id, teacher.id
 
     login = client.post("/api/auth/login", json={"email":"principal@test.example","password":"SchoolAdminPassword123"})
     check(login.status_code == 200, "School administrator can sign in")
@@ -48,6 +48,31 @@ with TestClient(app) as client:
         json={"name":"Grade 7","level":"Junior Secondary","stream":"East","academic_year":"2026"})
     check(created_class.status_code == 201, "School administrator can create a class in their school")
     class_id = created_class.json()["id"]
+
+    with SessionLocal() as db:
+        db.add(models.TeacherClassAssignment(class_id=class_id,teacher_id=teacher_id,subject="Mathematics"))
+        db.add(models.AcademicTerm(school_id=school_id,academic_year="2026",term_number=1,name="Term 1",
+            start_date=date(2026,1,1),end_date=date(2026,12,31),status="open",created_by=principal.id))
+        db.commit()
+        term_id=db.scalar(select(models.AcademicTerm.id).where(models.AcademicTerm.school_id==school_id))
+
+    announcement = client.post("/api/announcements", headers=headers,
+        json={"school_id":school_id,"class_id":class_id,"title":"Welcome to Term 1","body":"Classes begin as scheduled."})
+    check(announcement.status_code == 201, "School administrator can publish a school or class announcement")
+    visible_announcements = client.get("/api/announcements", headers=headers)
+    check(visible_announcements.status_code == 200 and len(visible_announcements.json()) == 1,
+          "School administrator sees announcements from their own school")
+
+    timetable = client.post("/api/admin/timetable", headers=headers,
+        json={"term_id":term_id,"class_id":class_id,"subject":"Mathematics","teacher_id":teacher_id,
+              "weekday":0,"start_time":"08:00","end_time":"08:40","room":"Room 1"})
+    check(timetable.status_code == 201, "School administrator can create a class timetable")
+    published = client.patch(f"/api/admin/timetable/{timetable.json()['id']}/status", headers=headers,
+        json={"status":"published"})
+    check(published.status_code == 200, "School administrator can publish a timetable entry")
+    visible_timetable = client.get("/api/timetable", headers=headers)
+    check(visible_timetable.status_code == 200 and len(visible_timetable.json()) == 1,
+          "School administrator can view their school's published timetable")
 
     register = client.get(f"/api/admin/schools/{school_id}/classes", headers=headers)
     check(register.status_code == 200 and len(register.json()) == 1, "School administrator can view their class register")
