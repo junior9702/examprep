@@ -58,7 +58,13 @@ def list_threads(db: Session = Depends(get_db), user: models.User = Depends(curr
     if user.role not in ("administrator", "teacher", "parent", "school_admin"): raise HTTPException(403, "Messaging is available to school staff, teachers and parents")
     q = select(models.CommunicationThread).order_by(models.CommunicationThread.updated_at.desc()).limit(300)
     if user.role == "teacher": q = q.where(models.CommunicationThread.teacher_id == user.id)
-    elif user.role == "parent": q = q.where(models.CommunicationThread.parent_id == user.id)\n    elif user.role == "school_admin":\n        school_ids = select(models.SchoolAdminMembership.school_id).where(models.SchoolAdminMembership.user_id == user.id, models.SchoolAdminMembership.is_active.is_(True))\n        class_ids = select(models.SchoolClass.id).where(models.SchoolClass.school_id.in_(school_ids))\n        q = q.join(models.SchoolClass, models.SchoolClass.id == models.CommunicationThread.class_id).where(models.CommunicationThread.class_id.in_(class_ids))
+    elif user.role == "parent": q = q.where(models.CommunicationThread.parent_id == user.id)
+    elif user.role == "school_admin":
+        school_ids = select(models.SchoolAdminMembership.school_id).where(
+            models.SchoolAdminMembership.user_id == user.id,
+            models.SchoolAdminMembership.is_active.is_(True))
+        class_ids = select(models.SchoolClass.id).where(models.SchoolClass.school_id.in_(school_ids))
+        q = q.join(models.SchoolClass, models.SchoolClass.id == models.CommunicationThread.class_id).where(models.CommunicationThread.class_id.in_(class_ids))
     return [thread_json(row, db, user) for row in db.scalars(q).all() if allowed(row, user, db)]
 
 @router.post("/api/communication/threads")
