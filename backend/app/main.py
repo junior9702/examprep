@@ -134,6 +134,33 @@ def create_guest_session(db: Session = Depends(get_db)):
     return {"access_token": create_access_token(user.id), "user": user}
 
 
+@app.post("/api/auth/student-login", response_model=schemas.TokenOut)
+def school_student_login(data: schemas.SchoolStudentLoginRequest, db: Session = Depends(get_db)):
+    school_name = data.school_name.strip()
+    admission_number = data.admission_number.strip()
+    matches = db.execute(
+        select(models.StudentAdmissionRecord, models.User)
+        .join(models.School, models.School.id == models.StudentAdmissionRecord.school_id)
+        .join(models.User, models.User.id == models.StudentAdmissionRecord.student_id)
+        .where(
+            func.lower(models.School.name) == school_name.lower(),
+            func.lower(models.StudentAdmissionRecord.admission_number) == admission_number.lower(),
+            models.StudentAdmissionRecord.status == "active",
+            models.School.is_active.is_(True),
+            models.User.role == "student",
+            models.User.is_active.is_(True),
+        )
+    ).all()
+    # Refuse ambiguous school-name/admission-number matches rather than selecting
+    # a learner from the wrong school.
+    if len(matches) != 1:
+        raise HTTPException(401, "School name or admission number is incorrect, or the admission is inactive")
+    _, student = matches[0]
+    if not verify_password(admission_number, student.password_hash):
+        raise HTTPException(401, "School name or admission number is incorrect, or the admission is inactive")
+    return {"access_token": create_access_token(student.id), "user": student}
+
+
 @app.post("/api/auth/login", response_model=schemas.TokenOut)
 def login(data: schemas.LoginRequest, db: Session = Depends(get_db)):
     user = db.scalar(select(models.User).where(models.User.email == data.email.lower()))
