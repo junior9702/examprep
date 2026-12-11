@@ -4000,7 +4000,7 @@ def create_calendar_event(
 @router.get("/api/calendar/events")
 def list_calendar_events(
     db: Session = Depends(get_db),
-    user: models.User = Depends(require_roles("administrator", "teacher", "student", "parent"))
+    user: models.User = Depends(require_roles("administrator", "teacher", "student", "parent", "school_admin"))
 ):
     rows = db.scalars(calendar_visible_query(user, db).order_by(
         models.SchoolCalendarEvent.event_date, models.SchoolCalendarEvent.start_time)).all()
