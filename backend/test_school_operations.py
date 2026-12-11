@@ -77,6 +77,18 @@ with TestClient(app) as client:
     check(visible_timetable.status_code == 200 and len(visible_timetable.json()) == 1,
           "School administrator can view their school's published timetable")
 
+    event = client.post("/api/admin/calendar/events", headers=headers,
+        json={"school_id":school_id,"class_id":class_id,"term_id":term_id,
+              "title":"Parent meeting","description":"Term progress meeting","event_type":"meeting",
+              "event_date":"2026-12-12","start_time":"10:00","end_time":"11:00","venue":"Hall"})
+    check(event.status_code == 201, "School administrator can create a school calendar event")
+    published_event = client.patch(f"/api/admin/calendar/events/{event.json()['id']}/status", headers=headers,
+        json={"status":"published"})
+    check(published_event.status_code == 200, "School administrator can publish a school calendar event")
+    visible_events = client.get("/api/calendar/events", headers=headers)
+    check(visible_events.status_code == 200 and len(visible_events.json()) == 1,
+          "School administrator can view their school's calendar events")
+
     register = client.get(f"/api/admin/schools/{school_id}/classes", headers=headers)
     check(register.status_code == 200 and len(register.json()) == 1, "School administrator can view their class register")
 
