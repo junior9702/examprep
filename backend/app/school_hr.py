@@ -143,6 +143,52 @@ def provision_teacher(school_id: int, data: TeacherProvisionCreate,
         result["password_delivery"] = "Display once to the school administrator; share privately with the teacher."
     return result
 
+
+@router.get("/api/teacher/my-classes")
+def teacher_my_classes(db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    """Return only the active classes and subjects explicitly assigned to this teacher."""
+    if user.role != "teacher":
+        raise HTTPException(403, "Teacher access required")
+    rows = db.execute(
+        select(models.TeacherClassAssignment, models.SchoolClass, models.School)
+        .join(models.SchoolClass, models.SchoolClass.id == models.TeacherClassAssignment.class_id)
+        .join(models.School, models.School.id == models.SchoolClass.school_id)
+        .where(
+            models.TeacherClassAssignment.teacher_id == user.id,
+            models.School.is_active.is_(True),
+        )
+        .order_by(models.School.name, models.SchoolClass.name, models.TeacherClassAssignment.subject)
+    ).all()
+    classes = {}
+    for assignment, school_class, school in rows:
+        key = (school.id, school_class.id)
+        if key not in classes:
+            profile = db.scalar(select(models.SchoolStaffProfile).where(
+                models.SchoolStaffProfile.school_id == school.id,
+                models.SchoolStaffProfile.user_id == user.id,
+                models.SchoolStaffProfile.is_active.is_(True),
+            ))
+            student_count = db.scalar(select(func.count()).select_from(models.SchoolEnrollment).where(
+                models.SchoolEnrollment.class_id == school_class.id
+            )) or 0
+            classes[key] = {
+                "school_id": school.id,
+                "school_name": school.name,
+                "class_id": school_class.id,
+                "class_name": school_class.name,
+                "level": school_class.level,
+                "stream": school_class.stream,
+                "academic_year": school_class.academic_year,
+                "student_count": student_count,
+                "staff_profile_id": profile.id if profile else None,
+                "subjects": [],
+            }
+        if assignment.subject not in classes[key]["subjects"]:
+            classes[key]["subjects"].append(assignment.subject)
+    return {"teacher_id": user.id, "classes": list(classes.values()),
+            "total_classes": len(classes),
+            "total_students": sum(item["student_count"] for item in classes.values())}
+
 class StaffCreate(BaseModel):
     user_id: int
     staff_number: str = Field(default="", max_length=40)
