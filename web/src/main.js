@@ -150,7 +150,7 @@ function authView(mode = "home") {
       const result = await request(register ? "/api/auth/register" : "/api/auth/login", { method: "POST", body: JSON.stringify(payload) });
       token = result.access_token; user = result.user;
       localStorage.setItem("examprep_token", token); localStorage.setItem("examprep_user", JSON.stringify(user));
-      await refresh();
+      if(user.must_change_password) render(); else await refresh();
     } catch (error) {
       document.querySelector("#auth-error").textContent = error.message;
     } finally { button.disabled = false; button.textContent = register ? "Create my account" : "Sign in"; }
@@ -401,6 +401,36 @@ function schoolPeopleWorkspace() {
 
 function render() {
   if (!token || !user) return authView();
+  if (user.must_change_password) {
+    root.innerHTML = '<main class="auth-shell"><section class="auth-layout"><aside class="auth-aside"><div class="brand-mark">EP</div><h2>Secure your teacher account.</h2><p>Your school created this account. Set a private password before opening your workspace.</p></aside><section class="auth-card"><p class="eyebrow">FIRST SIGN-IN SECURITY</p><h1>Change your temporary password</h1><p class="muted">Choose a new password of at least 10 characters. Your teacher workspace stays locked until you complete this step.</p><form id="first-password-form"><label>Temporary password<input name="current_password" type="password" required autocomplete="current-password"></label><label>New password<input name="new_password" type="password" minlength="10" required autocomplete="new-password"></label><label>Confirm new password<input name="confirm_password" type="password" minlength="10" required autocomplete="new-password"></label><button class="primary full">Save new password</button></form><p id="first-password-error" class="form-error"></p><button class="link-button" id="first-password-logout">Sign out</button></section></section></main>';
+    document.querySelector("#first-password-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      const next = String(data.get("new_password") || "");
+      if (next !== String(data.get("confirm_password") || "")) {
+        document.querySelector("#first-password-error").textContent = "The new passwords do not match.";
+        return;
+      }
+      const button = event.currentTarget.querySelector("button");
+      button.disabled = true; button.textContent = "Updating password...";
+      try {
+        await request("/api/auth/change-password", {method:"POST",body:JSON.stringify({
+          current_password:String(data.get("current_password")||""),new_password:next
+        })});
+        user.must_change_password = false;
+        localStorage.setItem("examprep_user", JSON.stringify(user));
+        state.message = "Password changed. Your teacher workspace is now unlocked.";
+        await refresh();
+      } catch(error) {
+        document.querySelector("#first-password-error").textContent = error.message;
+        button.disabled = false; button.textContent = "Save new password";
+      }
+    });
+    document.querySelector("#first-password-logout").addEventListener("click", () => {
+      token=""; user=null; localStorage.removeItem("examprep_token"); localStorage.removeItem("examprep_user"); authView();
+    });
+    return;
+  }
   let html = "";
   if (tab === "dashboard" && user.role === "guest") {
     html = guestWorkspace();
@@ -1743,4 +1773,4 @@ const studyTaskForm = document.querySelector("#study-task-form");
   }));
 }
 
-if (token && user) refresh(); else authView();
+if (token && user) { if (user.must_change_password) render(); else refresh(); } else authView();
