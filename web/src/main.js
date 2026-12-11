@@ -384,7 +384,7 @@ function examinationAnalyticsWorkspace() {
   const exams=(data?.examinations || []).map(x=>'<option value="'+x.id+'"'+(state.analyticsExamId===x.id?' selected':'')+'>'+esc(x.title+' · '+x.start_date)+'</option>').join('');
   let html='<div class="section-heading"><div><h2>Examination analytics</h2><p>Analysis uses published examinations and administrator-approved papers only. The support benchmark is 50%.</p></div><button class="secondary" id="print-analytics">Print report</button></div>';
   html+='<div class="panel"><div class="form-grid">';
-  if(user.role==="administrator") html+='<label>School<select id="analytics-school"><option value="">Choose a school</option>'+schools+'</select></label>';
+  if(["administrator","school_admin"].includes(user.role)) html+='<label>School<select id="analytics-school"><option value="">Choose a school</option>'+schools+'</select></label>';
   else html+='<label>Assigned class<select id="analytics-class"><option value="">All assigned classes</option>'+classes+'</select></label>';
   html+='<div class="form-actions"><button class="primary" id="load-analytics">Generate analytics</button></div></div>';
   if(data && exams.length) html+='<div class="form-grid"><label>Published examination filter<select id="analytics-exam"><option value="">All published examinations</option>'+exams+'</select></label><div class="form-actions"><button class="secondary" id="filter-analytics">Apply filter</button></div></div>';
@@ -394,7 +394,7 @@ function examinationAnalyticsWorkspace() {
   html+='<div class="stats-grid">'+statCard("Classes",summary.classes)+statCard("Learners",summary.students)+statCard("Published exams",summary.exams)+statCard("Overall average",summary.average_percentage==null?"No data":summary.average_percentage+"%")+statCard("Pass rate · 50% benchmark",summary.pass_rate==null?"No data":summary.pass_rate+"%")+'</div>';
   html+='<div class="panel"><h3>Class comparison</h3><div class="table-wrap"><table><thead><tr><th>Class</th><th>Learners</th><th>Assessed</th><th>Average</th><th>Pass rate</th></tr></thead><tbody>'+(data.classes||[]).map(x=>'<tr><td>'+esc(x.class_name+(x.stream?' '+x.stream:''))+'</td><td>'+x.students+'</td><td>'+x.learners_assessed+'</td><td>'+(x.average_percentage==null?'—':x.average_percentage+'%')+'</td><td>'+(x.pass_rate==null?'—':x.pass_rate+'%')+'</td></tr>').join('')+'</tbody></table></div></div>';
   html+='<div class="panel"><h3>Subject performance</h3><div class="table-wrap"><table><thead><tr><th>Subject</th><th>Classes</th><th>Marked papers</th><th>Average</th></tr></thead><tbody>'+(data.subjects||[]).map(x=>'<tr><td>'+esc(x.subject)+'</td><td>'+x.classes+'</td><td>'+x.marks+'</td><td>'+(x.average_percentage==null?'—':x.average_percentage+'%')+'</td></tr>').join('')+'</tbody></table></div></div>';
-  if(user.role==="administrator") html+='<div class="panel"><h3>Teacher / subject performance</h3><div class="table-wrap"><table><thead><tr><th>Teacher</th><th>Subjects</th><th>Marked papers</th><th>Average</th></tr></thead><tbody>'+(data.teachers||[]).map(x=>'<tr><td>'+esc(x.teacher_name)+'</td><td>'+esc(x.subjects.join(", "))+'</td><td>'+x.marks+'</td><td>'+(x.average_percentage==null?'—':x.average_percentage+'%')+'</td></tr>').join('')+'</tbody></table></div></div>';
+  if(["administrator","school_admin"].includes(user.role)) html+='<div class="panel"><h3>Teacher / subject performance</h3><div class="table-wrap"><table><thead><tr><th>Teacher</th><th>Subjects</th><th>Marked papers</th><th>Average</th></tr></thead><tbody>'+(data.teachers||[]).map(x=>'<tr><td>'+esc(x.teacher_name)+'</td><td>'+esc(x.subjects.join(", "))+'</td><td>'+x.marks+'</td><td>'+(x.average_percentage==null?'—':x.average_percentage+'%')+'</td></tr>').join('')+'</tbody></table></div></div>';
   html+='<div class="panel"><h3>Learners needing academic support</h3><p class="muted">Learners below the 50% benchmark across the selected published examination set.</p>'+((data.learners_needing_support||[]).length?'<div class="table-wrap"><table><thead><tr><th>Learner</th><th>Class</th><th>Average</th><th>Support indicator</th></tr></thead><tbody>'+(data.learners_needing_support||[]).map(x=>'<tr><td>'+esc(x.student_name)+'</td><td>'+esc(x.class_name)+'</td><td>'+x.average_percentage+'%</td><td>'+esc(x.reason)+'</td></tr>').join('')+'</tbody></table></div>':'<p>No learners are currently below the support benchmark in this selection.</p>')+'</div>';
   const progress=data.academic_progress||{};
   html+='<div class="panel"><h3>Academic progress across terms</h3><p class="muted">Based on approved term report cards. Comparisons are shown only where published school records exist.</p>'+
@@ -1557,7 +1557,7 @@ const studyTaskForm = document.querySelector("#study-task-form");
   const loadAnalytics = document.querySelector("#load-analytics");
   if(loadAnalytics) loadAnalytics.addEventListener("click", async () => {
     try {
-      if(user.role==="administrator") {
+      if(["administrator","school_admin"].includes(user.role)) {
         state.analyticsSchoolId=Number(document.querySelector("#analytics-school").value);
         if(!state.analyticsSchoolId) throw new Error("Choose a school first.");
         state.analyticsData=await request("/api/admin/schools/"+state.analyticsSchoolId+"/examination-analytics");
@@ -1573,7 +1573,7 @@ const studyTaskForm = document.querySelector("#study-task-form");
     try {
       state.analyticsExamId=Number(document.querySelector("#analytics-exam").value)||0;
       const query=state.analyticsExamId?"?exam_id="+state.analyticsExamId:"";
-      if(user.role==="administrator") state.analyticsData=await request("/api/admin/schools/"+state.analyticsSchoolId+"/examination-analytics"+query);
+      if(["administrator","school_admin"].includes(user.role)) state.analyticsData=await request("/api/admin/schools/"+state.analyticsSchoolId+"/examination-analytics"+query);
       else state.analyticsData=await request("/api/teacher/examination-analytics"+(state.analyticsClassId?"?class_id="+state.analyticsClassId+"&":"?")+query.slice(1));
       render();
     } catch(error) { state.error=error.message; render(); }
