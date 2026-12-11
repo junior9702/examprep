@@ -131,6 +131,27 @@ function authView(mode = "home") {
     });
     return;
   }
+  if (mode === "student-login") {
+    root.innerHTML = '<main class="auth-shell"><section class="auth-layout"><aside class="auth-aside"><a class="auth-brand" href="#" id="student-auth-home"><span class="brand-mark">EP</span><span>ExamPrep <b>Kenya</b></span></a><div class="auth-aside-copy"><p class="auth-kicker">STUDENT PORTAL</p><h2>Your school. Your admission number. Your learning space.</h2><p>Sign in using the official school name and the admission number issued by your school.</p></div><p class="auth-aside-foot">Secure school-based student access · ExamPrep Kenya</p></aside><section class="auth-card"><button class="link-button auth-back" id="student-auth-back">← Back to home</button><div class="auth-card-heading"><div class="brand-mark auth-mobile-mark">EP</div><p class="eyebrow">STUDENT SIGN IN</p><h1>Access your student portal</h1><p class="muted">Use your school name and admission number. Your admission number is also your password.</p></div><form id="student-auth-form"><label>School name<input name="school_name" required minlength="2" maxlength="200" autocomplete="organization" placeholder="Enter your official school name"></label><label>Admission number<input name="admission_number" required maxlength="40" autocomplete="username" placeholder="Enter your admission number"></label><button class="primary full auth-submit" id="student-auth-submit">Sign in to student portal →</button></form><p id="student-auth-error" class="form-error" role="alert"></p><button class="link-button auth-toggle" id="student-staff-login">Teacher, parent or administrator? Sign in here</button></section></section></main>';
+    document.querySelector("#student-auth-home").addEventListener("click", e => { e.preventDefault(); authView("home"); });
+    document.querySelector("#student-auth-back").addEventListener("click", () => authView("home"));
+    document.querySelector("#student-staff-login").addEventListener("click", () => authView("login"));
+    document.querySelector("#student-auth-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const button = document.querySelector("#student-auth-submit");
+      button.disabled = true; button.textContent = "Signing in…";
+      document.querySelector("#student-auth-error").textContent = "";
+      try {
+        const result = await request("/api/auth/student-login", {method:"POST",body:JSON.stringify({school_name:form.get("school_name"),admission_number:form.get("admission_number")})});
+        token = result.access_token; user = result.user;
+        localStorage.setItem("examprep_token", token); localStorage.setItem("examprep_user", JSON.stringify(user));
+        await refresh();
+      } catch(error) { document.querySelector("#student-auth-error").textContent = error.message; }
+      finally { button.disabled = false; button.textContent = "Sign in to student portal →"; }
+    });
+    return;
+  }
   let register = mode === "register";
   root.innerHTML = '<main class="auth-shell"><section class="auth-layout"><aside class="auth-aside"><a class="auth-brand" href="#" id="auth-home"><span class="brand-mark">EP</span><span>ExamPrep <b>Kenya</b></span></a><div class="auth-aside-copy"><p class="auth-kicker">ONE PLATFORM. EVERY SCHOOL JOURNEY.</p><h2>Learning, teaching and school life — connected.</h2><p>Secure access to the tools your school and family use every day.</p></div><div class="auth-role-list"><div><span>01</span><section><b>School administrators</b><small>Manage your school, staff, fees and academic operations.</small></section></div><div><span>02</span><section><b>Teachers</b><small>Teach classes, manage assignments and track learner progress.</small></section></div><div><span>03</span><section><b>Students</b><small>Learn, practise, submit work and view results.</small></section></div><div><span>04</span><section><b>Parents & guardians</b><small>Follow your children’s progress, fees and school updates.</small></section></div></div><p class="auth-aside-foot">Secure role-based access · ExamPrep Kenya</p></aside><section class="auth-card"><button class="link-button auth-back" id="auth-back">← Back to home</button><div class="auth-card-heading"><div class="brand-mark auth-mobile-mark">EP</div><p class="eyebrow">EXAMPREP KENYA</p><h1 id="auth-title">' + (register ? "Create your account" : "Welcome back") + '</h1><p class="muted">' + (register ? "Start your learning journey with ExamPrep." : "Sign in with the email address registered to your school or family account.") + '</p></div>' +
     '<form id="auth-form"><div id="register-fields" class="' + (register ? "" : "hidden") + '"><label>Full name<input name="full_name" minlength="2" autocomplete="name" ' + (register ? "required" : "") + '></label><label>Phone number (optional)<input name="phone" autocomplete="tel"></label></div>' +
@@ -139,6 +160,7 @@ function authView(mode = "home") {
   document.querySelector("#auth-home").addEventListener("click", (event) => { event.preventDefault(); authView("home"); });
   document.querySelector("#auth-back").addEventListener("click", () => authView("home"));
   document.querySelector("#toggle-auth").addEventListener("click", () => authView(register ? "login" : "register"));
+  if (!register) { const studentButton = document.createElement("button"); studentButton.type = "button"; studentButton.className = "link-button auth-toggle"; studentButton.textContent = "Student? Sign in with school name and admission number"; studentButton.addEventListener("click", () => authView("student-login")); document.querySelector("#toggle-auth").after(studentButton); }
   document.querySelector("#auth-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
