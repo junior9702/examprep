@@ -206,7 +206,8 @@ async function refresh() {
           request("/api/admin/schools/" + id + "/bank-webhook-endpoints").catch(() => ({endpoints:[]})),
           request("/api/admin/schools/" + id + "/bank-webhook-events").catch(() => ({events:[]}))
         ]);
-        Object.assign(state, { financeOptions, financeCharges, financeLedger, financePaymentChannel, financeBankAccounts: bankAccountsResult.accounts || [], financeBankReconciliation: bankReconciliationResult.transactions || [], financeWebhookEndpoints: webhookEndpointsResult.endpoints || [], financeWebhookEvents: webhookEventsResult.events || [] });\n        state.attendanceClasses = await request("/api/admin/schools/" + id + "/classes");
+        Object.assign(state, { financeOptions, financeCharges, financeLedger, financePaymentChannel, financeBankAccounts: bankAccountsResult.accounts || [], financeBankReconciliation: bankReconciliationResult.transactions || [], financeWebhookEndpoints: webhookEndpointsResult.endpoints || [], financeWebhookEvents: webhookEventsResult.events || [] });
+        state.attendanceClasses = await request("/api/admin/schools/" + id + "/classes");
         const [terms, teacherCandidates] = await Promise.all([
           request("/api/admin/schools/" + id + "/terms"),
           request("/api/admin/schools/" + id + "/staff-candidates")
