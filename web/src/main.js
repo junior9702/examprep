@@ -1303,8 +1303,8 @@ async function bindActions() {
   const createStudent=document.querySelector("#intervention-create-student");
   if(createClass)createClass.addEventListener("change",()=>{const cls=(state.interventionOptions||[]).find(x=>x.id===Number(createClass.value));if(createStudent)createStudent.innerHTML='<option value="">Choose learner</option>'+((cls?.learners||[]).map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join(""));});
   const loadInterventions=document.querySelector("#load-interventions");
-  if(loadInterventions)loadInterventions.addEventListener("click",async()=>{try{let url;if(user.role==="administrator"){const id=Number(document.querySelector("#intervention-school").value);if(!id)throw new Error("Choose a school first.");state.interventionOptions=await request("/api/admin/schools/"+id+"/intervention-options");url="/api/admin/schools/"+id+"/intervention-dashboard";}else url="/api/teacher/intervention-dashboard";const cid=Number(filterClass?.value||0),sid=Number(filterStudent?.value||0);if(cid)url+=(url.includes("?")?"&":"?")+"class_id="+cid;if(sid)url+=(url.includes("?")?"&":"?")+"student_id="+sid;state.interventionDashboard=await request(url);state.interventionPlans=state.interventionDashboard.plans;render();}catch(error){state.error=error.message;render();}});
-  const refreshInterventionDashboard=async()=>{let url;if(user.role==="administrator"){const id=Number(document.querySelector("#intervention-school")?.value);if(!id)return;url="/api/admin/schools/"+id+"/intervention-dashboard";}else url="/api/teacher/intervention-dashboard";state.interventionDashboard=await request(url);state.interventionPlans=state.interventionDashboard.plans;};
+  if(loadInterventions)loadInterventions.addEventListener("click",async()=>{try{let url;if(["administrator","school_admin"].includes(user.role)){const id=Number(document.querySelector("#intervention-school").value);if(!id)throw new Error("Choose a school first.");state.interventionOptions=await request("/api/admin/schools/"+id+"/intervention-options");url="/api/admin/schools/"+id+"/intervention-dashboard";}else url="/api/teacher/intervention-dashboard";const cid=Number(filterClass?.value||0),sid=Number(filterStudent?.value||0);if(cid)url+=(url.includes("?")?"&":"?")+"class_id="+cid;if(sid)url+=(url.includes("?")?"&":"?")+"student_id="+sid;state.interventionDashboard=await request(url);state.interventionPlans=state.interventionDashboard.plans;render();}catch(error){state.error=error.message;render();}});
+  const refreshInterventionDashboard=async()=>{let url;if(["administrator","school_admin"].includes(user.role)){const id=Number(document.querySelector("#intervention-school")?.value);if(!id)return;url="/api/admin/schools/"+id+"/intervention-dashboard";}else url="/api/teacher/intervention-dashboard";state.interventionDashboard=await request(url);state.interventionPlans=state.interventionDashboard.plans;};
   const interventionForm=document.querySelector("#intervention-create-form");
   if(interventionForm)interventionForm.addEventListener("submit",async event=>{event.preventDefault();const d=new FormData(interventionForm);try{const p=Object.fromEntries(d.entries());p.class_id=Number(p.class_id);p.student_id=Number(p.student_id);p.target_average=p.target_average===""?null:Number(p.target_average);await request("/api/teacher/intervention-plans",{method:"POST",body:JSON.stringify(p)});state.message="Draft plan saved for administrator approval.";await refreshInterventionDashboard();render();}catch(error){state.error=error.message;render();}});
   document.querySelectorAll("[data-approve-intervention]").forEach(b=>b.addEventListener("click",async()=>{try{await request("/api/admin/intervention-plans/"+b.dataset.approveIntervention+"/approve",{method:"PATCH"});state.message="Plan approved and shared with the learner and linked parent.";await refreshInterventionDashboard();render();}catch(error){state.error=error.message;render();}}));
@@ -2130,6 +2130,27 @@ const studyTaskForm = document.querySelector("#study-task-form");
     }
   }
 
+  if(tab==="competencies" && user.role==="school_admin") {
+    try {
+      const schools=state.schools||[];
+      const results=await Promise.all(schools.map(x=>request("/api/admin/schools/"+x.id+"/competencies")));
+      state.cbcOutcomesBySchool=Object.fromEntries(schools.map((x,i)=>[x.id,results[i]]));
+    } catch(error){state.error=error.message;}
+  }
+  if(tab==="interventions" && user.role==="school_admin") {
+    try {
+      const id=Number(state.schools?.[0]?.id||0);
+      if(id){
+        const [options,dashboard]=await Promise.all([
+          request("/api/admin/schools/"+id+"/intervention-options"),
+          request("/api/admin/schools/"+id+"/intervention-dashboard")
+        ]);
+        state.interventionOptions=options;
+        state.interventionDashboard=dashboard;
+        state.interventionPlans=dashboard.plans||[];
+      }
+    } catch(error){state.error=error.message;}
+  }
   if(tab==="people" && user.role==="school_admin") {
     const sid=Number(state.schools?.[0]?.id||0);
     if(sid && state.schoolPeople.loadedFor!==sid) {
