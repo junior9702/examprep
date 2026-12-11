@@ -2,9 +2,9 @@ name: Backend API tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/supabase-file-storage, feature/web-and-mobile-learning-workflows, feature/student-practice-exam-centre]
   push:
-    branches: [main, feature/supabase-file-storage]
+    branches: [main, feature/supabase-file-storage, feature/web-and-mobile-learning-workflows, feature/student-practice-exam-centre]
 
 jobs:
   backend-tests:
@@ -21,12 +21,46 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      - name: Run management API tests
+      - name: Run platform administrator scope and guest access tests
         working-directory: backend
-        run: python test_management_batch.py
+        run: python test_platform_admin_scope.py
       - name: Run PayHero flow tests
         working-directory: backend
         run: python test_payhero_batch.py
+      - name: Run School HR tests
+        working-directory: backend
+        run: python test_school_hr.py
+      - name: Run School Payroll tests
+        working-directory: backend
+        run: python test_school_payroll.py
+      - name: Run School Employment Lifecycle tests
+        working-directory: backend
+        run: python test_school_employment.py
+      - name: Run Principal School Onboarding tests
+        working-directory: backend
+        run: python test_school_onboarding.py
+      - name: Run school-based student login tests
+        working-directory: backend
+        run: python test_school_student_login.py
       - name: Run Storage authorization tests
         working-directory: backend
         run: python test_storage_auth.py
+      - name: Run School Operations and Tenant Isolation tests
+        working-directory: backend
+        run: python test_school_operations.py
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install frontend dependencies
+        working-directory: web
+        run: npm install
+      - name: Build frontend
+        working-directory: web
+        run: npm run build

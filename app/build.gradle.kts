@@ -4,16 +4,19 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val compileSdkVersion = providers.gradleProperty("compileSdkVersion").orElse("37").get().toInt()
+val targetSdkVersion = providers.gradleProperty("targetSdkVersion").orElse("37").get().toInt()
+
 android {
     namespace = "com.examprepkenya.app"
     compileSdk {
-        version = release(37)
+        version = release(compileSdkVersion)
     }
 
     defaultConfig {
         applicationId = "com.examprepkenya.app"
         minSdk = 24
-        targetSdk = 37
+        targetSdk = targetSdkVersion
         versionCode = 1
         versionName = "1.0"
 
