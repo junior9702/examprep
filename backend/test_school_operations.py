@@ -64,7 +64,7 @@ with TestClient(app) as client:
               "due_at":(datetime.now(timezone.utc)+timedelta(days=7)).isoformat(),
               "class_ids":[class_id],"rubric":[{"title":"Working","points":50,"description":"Clear method"},
               {"title":"Accuracy","points":50,"description":"Correct answers"}]})
-    check(assignment.status_code == 201, "School administrator can create a class assignment with a marking rubric")
+    check(assignment.status_code == 201, "School administrator can create a class assignment with a marking rubric (HTTP "+str(assignment.status_code)+": "+assignment.text+")")
     assignment_id = assignment.json()["id"]
     assignments = client.get("/api/teacher/assignments", headers=headers)
     check(assignments.status_code == 200 and len(assignments.json()) == 1,
