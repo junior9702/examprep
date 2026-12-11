@@ -802,6 +802,32 @@ function dashboardAction(icon, title, description, target, tone = "blue") {
   return '<button class="dashboard-action ' + tone + '" data-tab="' + esc(target) + '"><span class="dashboard-action-icon">' + icon + '</span><span><b>' + esc(title) + '</b><small>' + esc(description) + '</small></span><i aria-hidden="true">→</i></button>';
 }
 
+function schoolAdminHomeWorkspace() {
+  const school = (state.schools || [])[0] || {};
+  const schoolName = school.name || "Your school";
+  const initials = schoolName.split(/\\s+/).filter(Boolean).slice(0,2).map(part => part[0]).join("").toUpperCase() || "SC";
+  const classCount = school.classes ?? "—";
+  const status = school.is_active ? "Active school" : "Approval pending";
+  const shortcuts = [
+    ["people","♙","Admissions & learners","Register learners and manage class placement","blue"],
+    ["attendance","✓","Attendance register","Track daily attendance and follow-up","teal"],
+    ["exams","▤","Examinations","Prepare assessments and manage results","violet"],
+    ["finance","◈","Fees & finance","Review charges, payments and balances","amber"],
+    ["timetable","▦","School timetable","Organise lessons and school schedules","blue"],
+    ["activities","✦","Clubs & activities","Coordinate clubs, events and participation","teal"]
+  ];
+  const activityItems = [
+    ["01","Admissions & enrolment","Keep learner records and class lists up to date","people"],
+    ["02","Teaching & learning","Coordinate lessons, assignments and learning resources","materials"],
+    ["03","Student wellbeing","Review learner support and safeguarding workflows","wellbeing"],
+    ["04","School operations","Manage library, transport, facilities and activities","library"]
+  ];
+  return '<section class="school-home-hero"><div class="school-home-copy"><span class="school-home-kicker">SCHOOL MANAGEMENT PORTAL</span><div class="school-home-brand"><span class="school-home-logo">'+esc(initials)+'</span><div><h2>'+esc(schoolName)+'</h2><p>'+esc(school.county || "County not set")+' · '+esc(school.code || "School code pending")+'</p></div></div><h1>Welcome to your<br><span>school workspace.</span></h1><p class="school-home-lead">Your school’s day-to-day management, learning activities and administration — together in one organised space.</p><div class="school-home-meta"><span class="school-status-dot"></span>'+esc(status)+'<span class="school-home-separator">·</span><span>'+esc(new Date().toLocaleDateString("en-KE",{weekday:"long",day:"numeric",month:"long",year:"numeric"}))+'</span></div><div class="school-home-hero-actions"><button class="school-home-primary" data-tab="people">Manage learners <span aria-hidden="true">→</span></button><button class="school-home-secondary" data-tab="school-profile">View school profile</button></div></div><div class="school-home-photo" role="img" aria-label="School learning environment"><div class="school-photo-caption"><span>YOUR SCHOOL</span><b>Building brighter futures</b></div></div></section>'+
+  '<section class="school-home-stats"><article><span class="school-stat-icon">▦</span><div><small>Classes & streams</small><strong>'+esc(classCount)+'</strong><span>Organised learning groups</span></div></article><article><span class="school-stat-icon">✓</span><div><small>School status</small><strong class="school-stat-status">'+(school.is_active?"Active":"Pending")+'</strong><span>Account and access status</span></div></article><article><span class="school-stat-icon">⌂</span><div><small>School location</small><strong class="school-stat-location">'+esc(school.county || "Not set")+'</strong><span>County</span></div></article></section>'+
+  '<section class="school-home-section"><div class="school-home-section-head"><div><span class="school-home-eyebrow">MANAGE YOUR SCHOOL</span><h2>Everything starts here</h2><p>Open a department to manage its records and daily work.</p></div><span class="school-home-section-note">YOUR SCHOOL · YOUR WORKSPACE</span></div><div class="school-home-shortcuts">'+shortcuts.map(([tabId,icon,title,description,tone])=>'<button class="school-home-shortcut '+tone+'" data-tab="'+tabId+'"><span class="school-shortcut-icon">'+icon+'</span><span class="school-shortcut-copy"><b>'+title+'</b><small>'+description+'</small></span><span class="school-shortcut-arrow">↗</span></button>').join("")+'</div></section>'+
+  '<section class="school-home-section school-home-activities"><div class="school-home-section-head"><div><span class="school-home-eyebrow">SCHOOL ACTIVITIES</span><h2>Keep your school moving</h2><p>Key areas that help your school run smoothly throughout the term.</p></div></div><div class="school-activity-list">'+activityItems.map(([number,title,description,target])=>'<button class="school-activity-row" data-tab="'+target+'"><span class="school-activity-number">'+number+'</span><span class="school-activity-copy"><b>'+title+'</b><small>'+description+'</small></span><span class="school-activity-arrow">→</span></button>').join("")+'</div></section>';
+}
+
 function dashboardWorkspace() {
   const firstName = esc((user.full_name || "there").trim().split(/\s+/)[0]);
   const role = user.role;
@@ -811,6 +837,7 @@ function dashboardWorkspace() {
   const isSchoolAdmin = role === "school_admin";
   const isPlatformAdmin = role === "administrator";
   if (isParent) return parentWorkspace();
+  if (isSchoolAdmin) return schoolAdminHomeWorkspace();
 
   const today = new Date().toLocaleDateString(undefined, { weekday:"long", month:"long", day:"numeric" });
   let intro = "", metrics = "", actions = "", focus = "";
