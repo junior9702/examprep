@@ -425,51 +425,6 @@ def teacher_dashboard(
     }
 
 
-class AssignmentRubricInput(BaseModel):
-    title: str = Field(min_length=2, max_length=160)
-    points: int = Field(ge=1, le=100)
-    description: str = Field(default="", max_length=1000)
-
-class AssignmentCreateInput(BaseModel):
-    title: str = Field(min_length=3, max_length=200)
-    instructions: str = Field(default="", max_length=12000)
-    due_at: datetime | None = None
-    class_ids: list[int] = Field(default_factory=list, max_length=100)
-    rubric: list[AssignmentRubricInput] = Field(default_factory=list, max_length=30)
-
-
-@router.post("/api/teacher/assignments", status_code=201)
-def create_assignment(data: AssignmentCreateInput, db: Session = Depends(get_db),
-    teacher: models.User = Depends(require_roles("teacher", "school_admin"))):
-    if data.rubric and sum(item.points for item in data.rubric) != 100:
-        raise HTTPException(422, "Rubric criteria must total exactly 100 points")
-    if teacher.role == "school_admin":
-        school_ids = set(db.scalars(select(models.SchoolAdminMembership.school_id).where(
-            models.SchoolAdminMembership.user_id == teacher.id,
-            models.SchoolAdminMembership.is_active.is_(True))).all())
-        allowed_classes = db.scalars(select(models.SchoolClass).where(models.SchoolClass.school_id.in_(school_ids))).all()
-    else:
-        assigned_ids = db.scalars(select(models.TeacherClassAssignment.class_id).where(
-            models.TeacherClassAssignment.teacher_id == teacher.id)).all()
-        allowed_classes = db.scalars(select(models.SchoolClass).where(models.SchoolClass.id.in_(assigned_ids))).all()
-    allowed_ids = {item.id for item in allowed_classes}
-    target_ids = list(dict.fromkeys(data.class_ids)) if data.class_ids else [item.id for item in allowed_classes]
-    if not target_ids:
-        raise HTTPException(422, "Assign this task to at least one class")
-    if any(class_id not in allowed_ids for class_id in target_ids):
-        raise HTTPException(403, "One or more selected classes are outside your school or teaching assignments")
-    assignment = models.Assignment(teacher_id=teacher.id, title=data.title.strip(),
-        instructions=data.instructions.strip(), due_at=data.due_at)
-    db.add(assignment); db.flush()
-    db.add_all([models.AssignmentTarget(assignment_id=assignment.id, class_id=class_id) for class_id in target_ids])
-    db.add_all([models.AssignmentRubricCriterion(assignment_id=assignment.id, title=item.title.strip(),
-        description=item.description.strip(), points=item.points, position=index)
-        for index,item in enumerate(data.rubric)])
-    db.commit(); db.refresh(assignment)
-    return {"id":assignment.id,"title":assignment.title,"instructions":assignment.instructions,
-        "due_at":assignment.due_at,"class_ids":target_ids,"rubric_total":sum(x.points for x in data.rubric)}
-
-
 @router.get("/api/teacher/assignments")
 def teacher_assignments(
     db: Session = Depends(get_db),
