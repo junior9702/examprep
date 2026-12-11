@@ -71,8 +71,37 @@ def require_roles(*roles):
             if school_id is None:
                 record_id = request.path_params.get("record_id")
                 if record_id is not None:
-                    admission = db.get(models.StudentAdmissionRecord, int(record_id))
-                    school_id = admission.school_id if admission else None
+                    if "/api/admin/term-report-cards/" in request.url.path:
+                        report = db.get(models.TermReportCardRecord, int(record_id))
+                        term = db.get(models.AcademicTerm, report.term_id) if report else None
+                        school_id = term.school_id if term else None
+                    else:
+                        admission = db.get(models.StudentAdmissionRecord, int(record_id))
+                        school_id = admission.school_id if admission else None
+            if school_id is None:
+                report_card_id = request.path_params.get("report_card_id")
+                if report_card_id is not None:
+                    report = db.get(models.ReportCardRecord, int(report_card_id))
+                    school_class = db.get(models.SchoolClass, report.class_id) if report else None
+                    school_id = school_class.school_id if school_class else None
+            if school_id is None:
+                exam_id = request.path_params.get("exam_id")
+                if exam_id is not None:
+                    exam = db.get(models.SchoolExam, int(exam_id))
+                    school_class = db.get(models.SchoolClass, exam.class_id) if exam else None
+                    school_id = school_class.school_id if school_class else None
+            if school_id is None:
+                paper_id = request.path_params.get("paper_id")
+                if paper_id is not None:
+                    paper = db.get(models.ExamPaper, int(paper_id))
+                    exam = db.get(models.SchoolExam, paper.exam_id) if paper else None
+                    school_class = db.get(models.SchoolClass, exam.class_id) if exam else None
+                    school_id = school_class.school_id if school_class else None
+            if school_id is None:
+                term_id = request.path_params.get("term_id")
+                if term_id is not None:
+                    term = db.get(models.AcademicTerm, int(term_id))
+                    school_id = term.school_id if term else None
             if school_id is None:
                 invoice_id = request.path_params.get("invoice_id")
                 charge_id = request.path_params.get("charge_id")
@@ -89,6 +118,10 @@ def require_roles(*roles):
                 or request.url.path.startswith("/api/admin/admissions/")
                 or request.url.path.startswith("/api/admin/timetable/")
                 or request.url.path.startswith("/api/admin/calendar/events/")
+                or request.url.path.startswith("/api/admin/term-report-cards/")
+                or request.url.path.startswith("/api/admin/report-cards/")
+                or request.url.path.startswith("/api/admin/exams/")
+                or request.url.path.startswith("/api/admin/exam-papers/")
                 or request.url.path.startswith("/api/classes/")
                 or request.url.path.startswith("/api/admin/fee-invoices/")
                 or request.url.path.startswith("/api/admin/fee-charges/")
