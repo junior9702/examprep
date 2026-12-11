@@ -107,7 +107,7 @@ with TestClient(app) as client:
 
     lookup = client.get(f"/api/admin/schools/{school_id}/student-accounts/lookup?email=learner@test.example", headers=headers)
     check(lookup.status_code == 200 and lookup.json()["id"] == learner_id,
-          "School administrator can securely find a learner account by registered email")
+          "School administrator can securely find a learner account by registered email (HTTP "+str(lookup.status_code)+": "+lookup.text+")")
 
     admission = client.post(f"/api/admin/schools/{school_id}/admissions", headers=headers,
         json={"class_id":class_id,"student_id":learner_id,"admission_number":"TEST/001",
