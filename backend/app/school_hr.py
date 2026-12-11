@@ -1,4 +1,5 @@
 from datetime import date, datetime, timezone
+import secrets
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, model_validator
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from .database import get_db
 from . import models
-from .security import decode_access_token
+from .security import decode_access_token, hash_password
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
@@ -78,6 +79,49 @@ def leave_json(row, db):
         "reason": row.reason, "status": row.status, "decision_note": row.decision_note,
         "reviewed_by_name": reviewer.full_name if reviewer else None,
         "reviewed_at": row.reviewed_at, "created_at": row.created_at}
+
+
+class TeacherProvisionCreate(BaseModel):
+    full_name: str = Field(min_length=2, max_length=160)
+    email: str = Field(min_length=5, max_length=254)
+    phone: str = Field(default="", max_length=32)
+    class_id: int
+    subject: str = Field(min_length=2, max_length=120)
+    staff_number: str = Field(default="", max_length=40)
+    job_title: str = Field(default="Teacher", max_length=120)
+    department: str = Field(default="Teaching", max_length=100)
+
+
+@router.post("/api/admin/schools/{school_id}/teachers", status_code=201)
+def provision_teacher(school_id: int, data: TeacherProvisionCreate,
+                      db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    school_access(school_id, user, db, manage=True)
+    school_class = db.get(models.SchoolClass, data.class_id)
+    if not school_class or school_class.school_id != school_id:
+        raise HTTPException(422, "Choose a class belonging to this school")
+    email = data.email.strip().lower()
+    if db.scalar(select(models.User.id).where(func.lower(models.User.email) == email)):
+        raise HTTPException(409, "This email already has an ExamPrep account. Use the existing-account assignment workflow instead.")
+    temporary_password = secrets.token_urlsafe(12)
+    teacher = models.User(full_name=data.full_name.strip(), email=email,
+        phone=data.phone.strip() or None, password_hash=hash_password(temporary_password),
+        role="teacher", is_active=True)
+    db.add(teacher)
+    db.flush()
+    db.add(models.TeacherClassAssignment(class_id=school_class.id,
+        teacher_id=teacher.id, subject=data.subject.strip()))
+    profile = models.SchoolStaffProfile(school_id=school_id, user_id=teacher.id,
+        staff_number=data.staff_number.strip(), job_title=data.job_title.strip() or "Teacher",
+        department=data.department.strip() or "Teaching", created_by=user.id)
+    db.add(profile)
+    audit(db, school_id, user.id, "teacher_account", teacher.id, "created",
+        f"Created teacher account and assigned class {school_class.id} ({data.subject.strip()})")
+    db.commit()
+    db.refresh(teacher)
+    return {"user_id": teacher.id, "full_name": teacher.full_name, "email": teacher.email,
+        "role": teacher.role, "school_id": school_id, "class_id": school_class.id,
+        "subject": data.subject.strip(), "temporary_password": temporary_password,
+        "password_delivery": "Display once to the school administrator; share privately with the teacher."}
 
 
 class StaffCreate(BaseModel):
