@@ -1478,7 +1478,7 @@ async function bindActions() {
   if (announcementForm) announcementForm.addEventListener("submit", async event => {
     event.preventDefault(); const data = new FormData(announcementForm);
     const payload = {title:data.get("title"), body:data.get("body")};
-    if (user.role === "administrator") {
+    if (["administrator","school_admin"].includes(user.role)) {
       payload.school_id = Number(data.get("school_id"));
       if (data.get("class_id")) payload.class_id = Number(data.get("class_id"));
     } else payload.class_id = Number(data.get("class_id"));
