@@ -42,3 +42,6 @@ jobs:
       - name: Run Storage authorization tests
         working-directory: backend
         run: python test_storage_auth.py
+      - name: Run School Operations and Tenant Isolation tests
+        working-directory: backend
+        run: python test_school_operations.py
