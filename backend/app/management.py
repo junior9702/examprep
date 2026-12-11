@@ -3899,7 +3899,7 @@ def create_teacher_substitution(
 @router.get("/api/timetable/substitutions")
 def list_teacher_substitutions(
     db: Session = Depends(get_db),
-    user: models.User = Depends(require_roles("administrator", "teacher", "student", "parent"))
+    user: models.User = Depends(require_roles("administrator", "teacher", "student", "parent", "school_admin"))
 ):
     query = select(models.TeacherSubstitution)
     if user.role == "teacher":
