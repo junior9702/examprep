@@ -206,7 +206,7 @@ async function refresh() {
           request("/api/admin/schools/" + id + "/bank-webhook-endpoints").catch(() => ({endpoints:[]})),
           request("/api/admin/schools/" + id + "/bank-webhook-events").catch(() => ({events:[]}))
         ]);
-        Object.assign(state, { financeOptions, financeCharges, financeLedger, financePaymentChannel, financeBankAccounts: bankAccountsResult.accounts || [], financeBankReconciliation: bankReconciliationResult.transactions || [], financeWebhookEndpoints: webhookEndpointsResult.endpoints || [], financeWebhookEvents: webhookEventsResult.events || [] });
+        Object.assign(state, { financeOptions, financeCharges, financeLedger, financePaymentChannel, financeBankAccounts: bankAccountsResult.accounts || [], financeBankReconciliation: bankReconciliationResult.transactions || [], financeWebhookEndpoints: webhookEndpointsResult.endpoints || [], financeWebhookEvents: webhookEventsResult.events || [] });\n        state.attendanceClasses = await request("/api/admin/schools/" + id + "/classes");
       }
       tab = "dashboard";
     } else if (role === "administrator") {
@@ -216,7 +216,7 @@ async function refresh() {
     } else {
       state.error = "This dashboard is not available for the current account role.";
     }
-    if (!["school_admin","guest"].includes(role)) {
+    if (role !== "guest") {
       state.announcements = await request("/api/announcements");
       state.timetable = await request("/api/timetable");
       const [timetableSubstitutions, calendarEvents] = await Promise.all([
@@ -402,10 +402,12 @@ function examinationAnalyticsWorkspace() {
 function announcementsWorkspace() {
   const rows = state.announcements || [];
   let html = '<div class="section-heading"><div><h2>School announcements</h2><p>Important updates for your school and classes. Unread notices are marked clearly.</p></div><span class="pill">'+rows.filter(item=>!item.is_read).length+' unread</span></div>';
-  if (["teacher","administrator"].includes(user.role)) {
+  if (["teacher","administrator","school_admin"].includes(user.role)) {
     const targets = user.role === "administrator"
       ? '<label>School<select name="school_id" required><option value="">Choose school</option>'+(state.schools||[]).map(item=>'<option value="'+item.id+'">'+esc(item.name)+'</option>').join('')+'</select></label><label>Class (optional)<select name="class_id"><option value="">Whole school</option>'+(state.attendanceClasses||[]).map(item=>'<option value="'+item.id+'">'+esc(item.school_name+' · '+item.name+(item.stream?' '+item.stream:''))+'</option>').join('')+'</select></label>'
-      : '<label>Class<select name="class_id" required><option value="">Choose assigned class</option>'+(state.attendanceClasses||[]).map(item=>'<option value="'+item.id+'">'+esc(item.school_name+' · '+item.name+(item.stream?' '+item.stream:''))+'</option>').join('')+'</select></label>';
+      : user.role === "school_admin"
+        ? '<label>School<select name="school_id" required><option value="">Choose school</option>'+(state.schools||[]).map(item=>'<option value="'+item.id+'">'+esc(item.name)+'</option>').join('')+'</select></label><label>Class (optional)<select name="class_id"><option value="">Whole school</option>'+(state.attendanceClasses||[]).map(item=>'<option value="'+item.id+'">'+esc(item.name+(item.stream?' '+item.stream:''))+'</option>').join('')+'</select></label>'
+        : '<label>Class<select name="class_id" required><option value="">Choose assigned class</option>'+(state.attendanceClasses||[]).map(item=>'<option value="'+item.id+'">'+esc(item.school_name+' · '+item.name+(item.stream?' '+item.stream:''))+'</option>').join('')+'</select></label>';
     html += '<form id="announcement-form" class="panel create-panel"><h3>Publish an announcement</h3>'+targets+'<label>Title<input name="title" required minlength="3" maxlength="180"></label><label>Message<textarea name="body" rows="5" required maxlength="10000"></textarea></label><button class="primary">Publish announcement</button></form>';
   }
   html += rows.length ? rows.map(item=>'<article class="panel announcement-card"><div class="panel-head"><div><span class="pill">'+(item.class_id?'Class notice':'School-wide')+'</span><h3>'+esc(item.title)+'</h3><small class="muted">'+esc(item.school_name)+(item.class_name?' · '+esc(item.class_name):'')+' · '+esc(item.author_name)+'</small></div><span class="tiny">'+esc(new Date(item.published_at).toLocaleString())+'</span></div><p>'+esc(item.body)+'</p><div class="form-actions">'+(item.is_read?'<span class="pill">Read</span>':'<button class="secondary" data-read-announcement="'+item.id+'">Mark as read</button>')+'</div></article>').join('') : '<div class="empty">There are no announcements for your school or classes yet.</div>';
