@@ -105,7 +105,7 @@ def provision_teacher(school_id: int, data: TeacherProvisionCreate,
     temporary_password = secrets.token_urlsafe(12)
     teacher = models.User(full_name=data.full_name.strip(), email=email,
         phone=data.phone.strip() or None, password_hash=hash_password(temporary_password),
-        role="teacher", is_active=True)
+        role="teacher", is_active=True, must_change_password=True)
     db.add(teacher)
     db.flush()
     db.add(models.TeacherClassAssignment(class_id=school_class.id,
