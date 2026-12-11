@@ -1181,3 +1181,49 @@ class SchoolClubRecord(Base):
     event_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(24), default="active")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+class SchoolExpenseRecord(Base):
+    __tablename__ = "school_expense_records"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    expense_date: Mapped[date] = mapped_column(Date, index=True, default=date.today)
+    category: Mapped[str] = mapped_column(String(80), index=True)
+    description: Mapped[str] = mapped_column(String(240))
+    vendor: Mapped[str] = mapped_column(String(180), default="")
+    amount_kes: Mapped[int] = mapped_column(Integer)
+    payment_method: Mapped[str] = mapped_column(String(24), default="bank")
+    reference: Mapped[str] = mapped_column(String(100), default="")
+    status: Mapped[str] = mapped_column(String(20), default="submitted", index=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+class SchoolPledgeRecord(Base):
+    __tablename__ = "school_pledge_records"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    learner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    guardian_name: Mapped[str] = mapped_column(String(160))
+    guardian_phone: Mapped[str] = mapped_column(String(32), default="")
+    purpose: Mapped[str] = mapped_column(String(240))
+    amount_pledged: Mapped[int] = mapped_column(Integer)
+    amount_received: Mapped[int] = mapped_column(Integer, default=0)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="open", index=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+class SchoolPledgeReceipt(Base):
+    __tablename__ = "school_pledge_receipts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    school_id: Mapped[int] = mapped_column(ForeignKey("schools.id"), index=True)
+    pledge_id: Mapped[int] = mapped_column(ForeignKey("school_pledge_records.id"), index=True)
+    amount_kes: Mapped[int] = mapped_column(Integer)
+    payment_method: Mapped[str] = mapped_column(String(24))
+    reference: Mapped[str] = mapped_column(String(100), default="")
+    received_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
