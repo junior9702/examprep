@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .database import get_db
 from . import models
-from .security import decode_access_token
+from .security import decode_access_token, hash_password
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
@@ -1101,6 +1101,9 @@ def create_student_admission(
     ))
     if duplicate:
         raise HTTPException(409, "Student already has an admission record or admission number is in use")
+    # The admission number is the learner's initial school login password.
+    student.password_hash = hash_password(data.admission_number.strip())
+    student.must_change_password = False
     record = models.StudentAdmissionRecord(
         school_id=school_class.school_id,
         student_id=student.id,
@@ -1229,6 +1232,9 @@ def admit_student_to_school(
         enrollment = models.SchoolEnrollment(class_id=data.class_id, student_id=student.id)
         db.add(enrollment)
         db.flush()
+    # The admission number is the learner's initial school login password.
+    student.password_hash = hash_password(data.admission_number.strip())
+    student.must_change_password = False
     record = models.StudentAdmissionRecord(
         school_id=school_id, student_id=student.id,
         admission_number=data.admission_number.strip(),
