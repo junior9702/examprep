@@ -223,6 +223,9 @@ async function refresh() {
     } else {
       state.error = "This dashboard is not available for the current account role.";
     }
+    if (["teacher","parent","school_admin"].includes(role)) {
+      state.communicationThreads = await request("/api/communication/threads");
+    }
     if (role !== "guest") {
       state.announcements = await request("/api/announcements");
       state.timetable = await request("/api/timetable");
