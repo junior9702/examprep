@@ -27,6 +27,11 @@ async def lifespan(app: FastAPI):
         # create_all() does not add columns to existing tables.
         if "school_id" not in {column["name"] for column in inspect(connection).get_columns("file_assets")}:
             connection.execute(text("ALTER TABLE file_assets ADD COLUMN school_id INTEGER"))
+        school_columns = {column["name"] for column in inspect(connection).get_columns("schools")}
+        if "logo_url" not in school_columns:
+            connection.execute(text("ALTER TABLE schools ADD COLUMN logo_url VARCHAR(1000)"))
+        if "cover_image_url" not in school_columns:
+            connection.execute(text("ALTER TABLE schools ADD COLUMN cover_image_url VARCHAR(1000)"))
 
     from .database import SessionLocal
     with SessionLocal() as db:
