@@ -48,7 +48,20 @@ def require_roles(*roles):
         if user.role in roles:
             return user
         if "administrator" in roles and user.role == "school_admin":
+            # Resolve the school from the resource being accessed. This permits
+            # school administrators to manage their own classes/admissions while
+            # keeping platform-wide registry and user-management routes closed.
             school_id = request.path_params.get("school_id")
+            if school_id is None:
+                class_id = request.path_params.get("class_id")
+                if class_id is not None:
+                    school_class = db.get(models.SchoolClass, int(class_id))
+                    school_id = school_class.school_id if school_class else None
+            if school_id is None:
+                record_id = request.path_params.get("record_id")
+                if record_id is not None:
+                    admission = db.get(models.StudentAdmissionRecord, int(record_id))
+                    school_id = admission.school_id if admission else None
             if school_id is None:
                 invoice_id = request.path_params.get("invoice_id")
                 charge_id = request.path_params.get("charge_id")
@@ -59,19 +72,16 @@ def require_roles(*roles):
                 school_id = int(school_id)
             except (TypeError, ValueError):
                 school_id = None
-            # School administrators may only use school-scoped routes. Global
-            # platform administration endpoints remain reserved for administrators.
-            if (school_id is not None and request.url.path.startswith("/api/admin/schools/")
+            scoped_route = (
+                request.url.path.startswith("/api/admin/schools/")
+                or request.url.path.startswith("/api/admin/classes/")
+                or request.url.path.startswith("/api/admin/admissions/")
+                or request.url.path.startswith("/api/classes/")
+                or request.url.path.startswith("/api/admin/fee-invoices/")
+                or request.url.path.startswith("/api/admin/fee-charges/")
+            )
+            if (school_id is not None and scoped_route
                     and "/administrators" not in request.url.path):
-                membership = db.scalar(select(models.SchoolAdminMembership).where(
-                    models.SchoolAdminMembership.school_id == school_id,
-                    models.SchoolAdminMembership.user_id == user.id,
-                    models.SchoolAdminMembership.is_active.is_(True)))
-                if membership:
-                    return user
-            if school_id is not None and request.url.path.startswith((
-                "/api/admin/fee-invoices/", "/api/admin/fee-charges/"
-            )):
                 membership = db.scalar(select(models.SchoolAdminMembership).where(
                     models.SchoolAdminMembership.school_id == school_id,
                     models.SchoolAdminMembership.user_id == user.id,
