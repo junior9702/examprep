@@ -58,6 +58,12 @@ def require_roles(*roles):
                     school_class = db.get(models.SchoolClass, int(class_id))
                     school_id = school_class.school_id if school_class else None
             if school_id is None:
+                entry_id = request.path_params.get("entry_id")
+                if entry_id is not None:
+                    timetable_entry = db.get(models.TimetableEntry, int(entry_id))
+                    timetable_class = db.get(models.SchoolClass, timetable_entry.class_id) if timetable_entry else None
+                    school_id = timetable_class.school_id if timetable_class else None
+            if school_id is None:
                 record_id = request.path_params.get("record_id")
                 if record_id is not None:
                     admission = db.get(models.StudentAdmissionRecord, int(record_id))
@@ -76,6 +82,7 @@ def require_roles(*roles):
                 request.url.path.startswith("/api/admin/schools/")
                 or request.url.path.startswith("/api/admin/classes/")
                 or request.url.path.startswith("/api/admin/admissions/")
+                or request.url.path.startswith("/api/admin/timetable/")
                 or request.url.path.startswith("/api/classes/")
                 or request.url.path.startswith("/api/admin/fee-invoices/")
                 or request.url.path.startswith("/api/admin/fee-charges/")
@@ -3417,6 +3424,12 @@ def announcement_visible_query(user, db):
             (models.SchoolAnnouncement.class_id.is_(None) |
              models.SchoolAnnouncement.class_id.in_(class_ids))
         )
+    if user.role == "school_admin":
+        school_ids = select(models.SchoolAdminMembership.school_id).where(
+            models.SchoolAdminMembership.user_id == user.id,
+            models.SchoolAdminMembership.is_active.is_(True)
+        )
+        return query.where(models.SchoolAnnouncement.school_id.in_(school_ids))
     if user.role == "parent":
         student_ids = select(models.ParentStudentLink.student_id).where(
             models.ParentStudentLink.parent_id == user.id
@@ -3455,7 +3468,7 @@ def announcement_data(item, db, user):
 @router.post("/api/announcements", status_code=201)
 def create_announcement(
     data: AnnouncementCreate, db: Session = Depends(get_db),
-    author: models.User = Depends(require_roles("teacher", "administrator"))
+    author: models.User = Depends(require_roles("teacher", "administrator", "school_admin"))
 ):
     school_class = db.get(models.SchoolClass, data.class_id) if data.class_id else None
     if author.role == "teacher":
@@ -3471,10 +3484,17 @@ def create_announcement(
     else:
         school_id = data.school_id
         if not school_id:
-            raise HTTPException(422, "school_id is required for administrators")
+            raise HTTPException(422, "school_id is required for school administrators")
         school = db.get(models.School, school_id)
         if not school or not school.is_active:
             raise HTTPException(404, "Active school not found")
+        if author.role == "school_admin":
+            membership = db.scalar(select(models.SchoolAdminMembership.id).where(
+                models.SchoolAdminMembership.school_id == school_id,
+                models.SchoolAdminMembership.user_id == author.id,
+                models.SchoolAdminMembership.is_active.is_(True)))
+            if not membership:
+                raise HTTPException(403, "You do not administer this school")
         if data.class_id and (not school_class or school_class.school_id != school_id):
             raise HTTPException(422, "The selected class must belong to the selected school")
     item = models.SchoolAnnouncement(
@@ -3490,7 +3510,7 @@ def create_announcement(
 @router.get("/api/announcements")
 def list_announcements(
     db: Session = Depends(get_db),
-    user: models.User = Depends(require_roles("administrator", "teacher", "student", "parent"))
+    user: models.User = Depends(require_roles("administrator", "teacher", "student", "parent", "school_admin"))
 ):
     rows = db.scalars(announcement_visible_query(user, db).order_by(
         models.SchoolAnnouncement.published_at.desc()
@@ -3501,7 +3521,7 @@ def list_announcements(
 @router.post("/api/announcements/{announcement_id}/read")
 def mark_announcement_read(
     announcement_id: int, db: Session = Depends(get_db),
-    user: models.User = Depends(require_roles("administrator", "teacher", "student", "parent"))
+    user: models.User = Depends(require_roles("administrator", "teacher", "student", "parent", "school_admin"))
 ):
     item = db.scalar(announcement_visible_query(user, db).where(
         models.SchoolAnnouncement.id == announcement_id
@@ -3557,13 +3577,20 @@ def timetable_entry_data(item, db):
 @router.post("/api/admin/timetable", status_code=201)
 def create_timetable_entry(
     data: TimetableEntryCreate, db: Session = Depends(get_db),
-    admin: models.User = Depends(require_roles("administrator"))
+    admin: models.User = Depends(require_roles("administrator", "school_admin"))
 ):
     school_class = db.get(models.SchoolClass, data.class_id)
     term = db.get(models.AcademicTerm, data.term_id)
     teacher = db.get(models.User, data.teacher_id)
     if not school_class:
         raise HTTPException(404, "Class not found")
+    if admin.role == "school_admin":
+        membership = db.scalar(select(models.SchoolAdminMembership.id).where(
+            models.SchoolAdminMembership.school_id == school_class.school_id,
+            models.SchoolAdminMembership.user_id == admin.id,
+            models.SchoolAdminMembership.is_active.is_(True)))
+        if not membership:
+            raise HTTPException(403, "You do not administer this school")
     if not term or term.school_id != school_class.school_id or term.academic_year != school_class.academic_year:
         raise HTTPException(422, "Choose an academic term for this class and academic year")
     if term.status != "open":
@@ -3626,6 +3653,12 @@ def list_timetable(
         query = query.where(models.TimetableEntry.class_id.in_(class_ids))
     elif user.role == "student":
         class_ids = select(models.SchoolEnrollment.class_id).where(models.SchoolEnrollment.student_id == user.id)
+        query = query.where(models.TimetableEntry.class_id.in_(class_ids))
+    elif user.role == "school_admin":
+        school_ids = select(models.SchoolAdminMembership.school_id).where(
+            models.SchoolAdminMembership.user_id == user.id,
+            models.SchoolAdminMembership.is_active.is_(True))
+        class_ids = select(models.SchoolClass.id).where(models.SchoolClass.school_id.in_(school_ids))
         query = query.where(models.TimetableEntry.class_id.in_(class_ids))
     else:
         student_ids = select(models.ParentStudentLink.student_id).where(models.ParentStudentLink.parent_id == user.id)
