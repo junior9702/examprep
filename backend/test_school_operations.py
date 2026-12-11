@@ -1,7 +1,7 @@
 import os
 import tempfile
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path\nfrom sqlalchemy import select
 
 temp_dir = tempfile.TemporaryDirectory()
 db_path = Path(temp_dir.name) / "test_school_operations.db"
