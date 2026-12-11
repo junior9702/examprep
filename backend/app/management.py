@@ -58,6 +58,11 @@ def require_roles(*roles):
                     school_class = db.get(models.SchoolClass, int(class_id))
                     school_id = school_class.school_id if school_class else None
             if school_id is None:
+                event_id = request.path_params.get("event_id")
+                if event_id is not None:
+                    calendar_event = db.get(models.SchoolCalendarEvent, int(event_id))
+                    school_id = calendar_event.school_id if calendar_event else None
+            if school_id is None:
                 entry_id = request.path_params.get("entry_id")
                 if entry_id is not None:
                     timetable_entry = db.get(models.TimetableEntry, int(entry_id))
@@ -82,7 +87,7 @@ def require_roles(*roles):
                 request.url.path.startswith("/api/admin/schools/")
                 or request.url.path.startswith("/api/admin/classes/")
                 or request.url.path.startswith("/api/admin/admissions/")
-                or request.url.path.startswith("/api/admin/timetable/")
+                or request.url.path.startswith("/api/admin/timetable/")\n                or request.url.path.startswith("/api/admin/calendar/events/")
                 or request.url.path.startswith("/api/classes/")
                 or request.url.path.startswith("/api/admin/fee-invoices/")
                 or request.url.path.startswith("/api/admin/fee-charges/")
