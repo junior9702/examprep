@@ -4386,7 +4386,7 @@ def _teacher_can_access_intervention_class(class_id, teacher, db):
 
 @router.post("/api/teacher/intervention-plans", status_code=201)
 def create_intervention_plan(data: InterventionPlanCreate, db: Session = Depends(get_db),
-    teacher: models.User = Depends(require_roles("teacher", "administrator"))):
+    teacher: models.User = Depends(require_roles("teacher", "administrator", "school_admin"))):
     cls = db.get(models.SchoolClass, data.class_id)
     if not cls:
         raise HTTPException(404, "Class not found")
@@ -4449,7 +4449,7 @@ def admin_intervention_options(school_id: int, db: Session = Depends(get_db),
 
 @router.post("/api/teacher/intervention-plans/{plan_id}/reviews", status_code=201)
 def create_intervention_review(plan_id: int, data: InterventionReviewCreate,
-    db: Session = Depends(get_db), teacher: models.User = Depends(require_roles("teacher", "administrator"))):
+    db: Session = Depends(get_db), teacher: models.User = Depends(require_roles("teacher", "administrator", "school_admin"))):
     plan = db.get(models.LearnerInterventionPlan, plan_id)
     if not plan:
         raise HTTPException(404, "Intervention plan not found")
@@ -4569,7 +4569,7 @@ def approve_intervention_plan(plan_id: int, db: Session = Depends(get_db),
 
 @router.post("/api/teacher/intervention-plans/{plan_id}/activities", status_code=201)
 def create_intervention_activity(plan_id: int, data: InterventionActivityCreate,
-    db: Session = Depends(get_db), teacher: models.User = Depends(require_roles("teacher", "administrator"))):
+    db: Session = Depends(get_db), teacher: models.User = Depends(require_roles("teacher", "administrator", "school_admin"))):
     plan = db.get(models.LearnerInterventionPlan, plan_id)
     if not plan:
         raise HTTPException(404, "Intervention plan not found")
