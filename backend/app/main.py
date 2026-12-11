@@ -27,6 +27,9 @@ async def lifespan(app: FastAPI):
         # create_all() does not add columns to existing tables.
         if "school_id" not in {column["name"] for column in inspect(connection).get_columns("file_assets")}:
             connection.execute(text("ALTER TABLE file_assets ADD COLUMN school_id INTEGER"))
+        user_columns = {column["name"] for column in inspect(connection).get_columns("users")}
+        if "must_change_password" not in user_columns:
+            connection.execute(text("ALTER TABLE users ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT FALSE"))
         school_columns = {column["name"] for column in inspect(connection).get_columns("schools")}
         if "logo_url" not in school_columns:
             connection.execute(text("ALTER TABLE schools ADD COLUMN logo_url VARCHAR(1000)"))
@@ -118,6 +121,19 @@ def login(data: schemas.LoginRequest, db: Session = Depends(get_db)):
     if not user or not verify_password(data.password, user.password_hash): raise HTTPException(401, "Incorrect email or password")
     if not user.is_active: raise HTTPException(403, "Account disabled")
     return {"access_token": create_access_token(user.id), "user": user}
+
+@app.post("/api/auth/change-password")
+def change_password(data: schemas.PasswordChangeRequest, db: Session = Depends(get_db),
+                    user: models.User = Depends(current_user)):
+    if not verify_password(data.current_password, user.password_hash):
+        raise HTTPException(400, "Current password is incorrect")
+    if data.current_password == data.new_password:
+        raise HTTPException(400, "Choose a new password different from the temporary password")
+    user.password_hash = hash_password(data.new_password)
+    user.must_change_password = False
+    db.commit()
+    db.refresh(user)
+    return {"updated": True, "message": "Password changed successfully"}
 
 @app.get("/api/auth/me", response_model=schemas.UserOut)
 def me(user: models.User = Depends(current_user)): return user
