@@ -213,7 +213,7 @@ async function refresh() {
           request("/api/admin/schools/" + id + "/staff-candidates")
         ]);
         state.academicTerms[id] = terms;
-        state.users = teacherCandidates.map(item => ({id:item.id,full_name:item.full_name,role:"teacher",is_active:true}));\n        state.assignments = await request("/api/teacher/assignments");
+        state.users = teacherCandidates.map(item => ({id:item.id,full_name:item.full_name,role:"teacher",is_active:true}));\n        state.assignments = await request("/api/teacher/assignments");\n        state.materials = await request("/api/files?purpose=study_material");
       }
       tab = "dashboard";
     } else if (role === "administrator") {
@@ -2030,7 +2030,7 @@ const studyTaskForm = document.querySelector("#study-task-form");
       const classSelect=assignmentForm.querySelector('[name="class_ids"]');
       const class_ids=Array.from(classSelect.selectedOptions).map(x=>Number(x.value));
       await request("/api/teacher/assignments", { method:"POST", body:JSON.stringify({ title:form.get("title"), instructions:form.get("instructions") || "", due_at:due?new Date(due).toISOString():null, class_ids, rubric }) });
-      state.message="Assignment created and assigned."; await refresh();
+      state.message="Assignment created and assigned."; await refresh(); tab="assignments"; render();
     } catch(error) { state.error=error.message; render(); }
   });
   document.querySelectorAll(".submit-form").forEach((form) => form.addEventListener("submit", async (event) => {
