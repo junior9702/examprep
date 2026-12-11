@@ -153,6 +153,11 @@ class GradeUpdate(BaseModel):
     feedback: str = Field(default="", max_length=10000)
 
 
+class SchoolBrandingUpdate(BaseModel):
+    logo_url: str | None = Field(default=None, max_length=1000)
+    cover_image_url: str | None = Field(default=None, max_length=1000)
+
+
 def user_data(user):
     return {
         "id": user.id,
@@ -777,6 +782,37 @@ def create_school(
             "county": school.county, "is_active": school.is_active}
 
 
+@router.put("/api/admin/schools/{school_id}/branding")
+def update_school_branding(
+    school_id: int,
+    data: SchoolBrandingUpdate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_roles("administrator")),
+):
+    school = db.get(models.School, school_id)
+    if not school:
+        raise HTTPException(404, "School not found")
+    if admin.role == "school_admin":
+        membership = db.scalar(select(models.SchoolAdminMembership).where(
+            models.SchoolAdminMembership.school_id == school_id,
+            models.SchoolAdminMembership.user_id == admin.id,
+            models.SchoolAdminMembership.is_active.is_(True)))
+        if not membership:
+            raise HTTPException(403, "You can only update your own school's branding")
+    for field in ("logo_url", "cover_image_url"):
+        value = getattr(data, field)
+        if value:
+            from urllib.parse import urlparse
+            parsed = urlparse(value.strip())
+            if parsed.scheme != "https" or not parsed.netloc:
+                raise HTTPException(400, f"{field} must be a valid HTTPS image URL")
+            setattr(school, field, value.strip())
+        else:
+            setattr(school, field, None)
+    db.commit()
+    return {"id": school.id, "logo_url": school.logo_url, "cover_image_url": school.cover_image_url}
+
+
 @router.get("/api/admin/schools")
 def list_schools(
     db: Session = Depends(get_db),
@@ -791,7 +827,7 @@ def list_schools(
     schools = db.scalars(query).all()
     return [
         {"id": school.id, "name": school.name, "code": school.code,
-         "county": school.county, "is_active": school.is_active,
+         "county": school.county, "logo_url": school.logo_url, "cover_image_url": school.cover_image_url, "is_active": school.is_active,
          "classes": db.scalar(select(func.count()).select_from(models.SchoolClass)
                               .where(models.SchoolClass.school_id == school.id)) or 0}
         for school in schools
