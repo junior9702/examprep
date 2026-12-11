@@ -12,6 +12,10 @@ class LoginRequest(BaseModel):
     email: EmailStr
     password: str
 
+class SchoolStudentLoginRequest(BaseModel):
+    school_name: str = Field(min_length=2, max_length=200)
+    admission_number: str = Field(min_length=1, max_length=40)
+
 class PasswordChangeRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=10, max_length=128)
