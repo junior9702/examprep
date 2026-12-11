@@ -98,6 +98,11 @@ def require_roles(*roles):
                     school_class = db.get(models.SchoolClass, exam.class_id) if exam else None
                     school_id = school_class.school_id if school_class else None
             if school_id is None:
+                plan_id = request.path_params.get("plan_id")
+                if plan_id is not None:
+                    plan = db.get(models.LearnerInterventionPlan, int(plan_id))
+                    school_id = plan.school_id if plan else None
+            if school_id is None:
                 term_id = request.path_params.get("term_id")
                 if term_id is not None:
                     term = db.get(models.AcademicTerm, int(term_id))
@@ -121,7 +126,7 @@ def require_roles(*roles):
                 or request.url.path.startswith("/api/admin/term-report-cards/")
                 or request.url.path.startswith("/api/admin/report-cards/")
                 or request.url.path.startswith("/api/admin/exams/")
-                or request.url.path.startswith("/api/admin/exam-papers/")
+                or request.url.path.startswith("/api/admin/exam-papers/")\n                or request.url.path.startswith("/api/admin/intervention-plans/")
                 or request.url.path.startswith("/api/classes/")
                 or request.url.path.startswith("/api/admin/fee-invoices/")
                 or request.url.path.startswith("/api/admin/fee-charges/")
@@ -4364,6 +4369,14 @@ def _intervention_data(plan, db, include_draft=True):
 def _teacher_can_access_intervention_class(class_id, teacher, db):
     if teacher.role == "administrator":
         return True
+    if teacher.role == "school_admin":
+        school_class = db.get(models.SchoolClass, class_id)
+        if not school_class:
+            return False
+        return db.scalar(select(models.SchoolAdminMembership.id).where(
+            models.SchoolAdminMembership.school_id == school_class.school_id,
+            models.SchoolAdminMembership.user_id == teacher.id,
+            models.SchoolAdminMembership.is_active.is_(True))) is not None
     return bool(db.scalar(select(models.TeacherClassAssignment.id).where(
         models.TeacherClassAssignment.class_id == class_id,
         models.TeacherClassAssignment.teacher_id == teacher.id
@@ -4586,7 +4599,7 @@ def update_intervention_activity(activity_id: int, data: InterventionActivityUpd
     if user.role == "student":
         if user.id != plan.student_id:
             raise HTTPException(403, "You can only update your own intervention activities")
-    elif user.role in {"teacher", "administrator"}:
+    elif user.role in {"teacher", "administrator", "school_admin"}:
         if not _teacher_can_access_intervention_class(plan.class_id, user, db):
             raise HTTPException(403, "You are not assigned to this class")
     else:
