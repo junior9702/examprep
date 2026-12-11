@@ -1,7 +1,8 @@
 import os
 import tempfile
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path\nfrom sqlalchemy import select
+from pathlib import Path
+from sqlalchemy import select
 
 temp_dir = tempfile.TemporaryDirectory()
 db_path = Path(temp_dir.name) / "test_school_operations.db"
@@ -27,7 +28,9 @@ with TestClient(app) as client:
             password_hash=hash_password("SchoolAdminPassword123"), role="school_admin")
         learner = models.User(full_name="Test Learner", email="learner@test.example",
             password_hash=hash_password("LearnerPassword123"), role="student")
-        teacher = models.User(full_name="Class Teacher", email="teacher@test.example",\n            password_hash=hash_password("TeacherPassword123"), role="teacher")\n        outsider = models.User(full_name="Other Principal", email="other@test.example",
+        teacher = models.User(full_name="Class Teacher", email="teacher@test.example",
+            password_hash=hash_password("TeacherPassword123"), role="teacher")
+        outsider = models.User(full_name="Other Principal", email="other@test.example",
             password_hash=hash_password("OtherPassword123"), role="school_admin")
         db.add_all([principal, learner, teacher, outsider])
         db.flush()
